@@ -22,6 +22,30 @@ final class BoardModel {
       for (final relic in RelicType.values.take(count ~/ 2)) ...[relic, relic],
     ];
     _shuffle(relics, seed);
+    final gold = modifiers.keys
+        .where((i) => modifiers[i] == SlotModifier.golden)
+        .toList();
+    if (gold.length == 2) {
+      final other = Iterable<int>.generate(
+        count,
+      ).firstWhere((i) => i != gold.first && relics[i] == relics[gold.first]);
+      relics[other] = relics[gold.last];
+      relics[gold.last] = relics[gold.first];
+    }
+    // At most N unchained slots can have a chained mate. Requiring
+    // > N free neighbours gives every chain a playable adjacent pair,
+    // independent of shuffle, frost or swaps among the free slots.
+    final chains = modifiers.keys
+        .where((i) => modifiers[i] == SlotModifier.chained)
+        .toSet();
+    for (final id in chains) {
+      final neighbours = Iterable<int>.generate(
+        count,
+      ).where((i) => !chains.contains(i) && _adjacent(id, i, cols));
+      if (neighbours.length <= chains.length) {
+        throw ArgumentError('Unsafe chain placement at $id');
+      }
+    }
     return BoardModel._(rows, cols, [
       for (var i = 0; i < count; i++)
         VaultSlot(
@@ -55,10 +79,14 @@ final class BoardModel {
     }
   }
 
+  static bool _adjacent(int a, int b, int width) =>
+      (a % width - b % width).abs() + (a ~/ width - b ~/ width).abs() == 1;
+
   bool canReveal(int slotId) =>
       slotId >= 0 &&
       slotId < slots.length &&
-      slots[slotId].state == SlotState.faceDown;
+      slots[slotId].state == SlotState.faceDown &&
+      slots[slotId].modifier != SlotModifier.chained;
 
   BoardModel reveal(int slotId) {
     if (!canReveal(slotId) ||
@@ -82,7 +110,14 @@ final class BoardModel {
         'Matching requires two revealed slots with the same relic.',
       );
     }
-    return _replaceRevealed(SlotState.matched);
+    var board = _replaceRevealed(SlotState.matched);
+    for (final slot in slots) {
+      if (slot.modifier == SlotModifier.chained &&
+          revealed.any((s) => _adjacent(slot.slotId, s.slotId, cols))) {
+        board = board.changeFaceDownModifier(slot.slotId, SlotModifier.none);
+      }
+    }
+    return board;
   }
 
   /// Cycles payloads in order. Validate the whole permutation before publishing.
@@ -110,7 +145,9 @@ final class BoardModel {
   }
 
   BoardModel changeFaceDownModifier(int id, SlotModifier modifier) {
-    if (!canReveal(id)) throw StateError('Slot $id is not face-down.');
+    if (slots[id].state != SlotState.faceDown) {
+      throw StateError('Slot $id is not face-down.');
+    }
     final next = List<VaultSlot>.of(slots);
     next[id] = VaultSlot(
       slotId: id,

@@ -1,8 +1,7 @@
 import '../../engine/boss/boss_definition.dart';
 import '../../engine/models/level_config.dart';
 
-/// Narrow fixture for development builds and widget tests. The production
-/// progression catalog stays at Levels 1–5 until the next phase.
+/// Narrow fixture for development builds and widget tests.
 LevelConfig? bossEncounterFixture(int level) {
   final boss = switch (level) {
     5 => BossDefinition.vaultMimic,

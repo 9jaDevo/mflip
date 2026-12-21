@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mflip/engine/fsm/game_state_machine.dart';
+import 'package:mflip/engine/models/game_events.dart';
 import 'package:mflip/engine/models/level_config.dart';
 import 'package:mflip/engine/models/vault_slot.dart';
 import 'package:mflip/features/gameplay/boss_encounter_fixture.dart';
@@ -94,6 +95,128 @@ void _resolvePicks(MFlipGame game, int a, int b) {
 }
 
 void main() {
+  testWidgets(
+    'victory opens the map, respects locks and starts the selected level',
+    (tester) async {
+      final game = await _open(tester);
+      await _start(tester, game);
+      game.update(3);
+      _clear(game);
+      await _flushUi(tester);
+      await tester.ensureVisible(find.text('Saga Map'));
+      await tester.tap(find.text('Saga Map'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('node-3')));
+      await tester.pump();
+      expect(game.progress.current, 2);
+      await tester.tap(find.byKey(const ValueKey('node-2')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await _start(tester, game);
+      expect(game.run!.level.levelId, 2);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'map centres current chapter, rotates, claims once and shows locked previews',
+    (tester) async {
+      final game = await _open(tester);
+      final levels = LevelConfig.decodeList(
+        await tester.runAsync(
+              () => rootBundle.loadString('assets/levels/levels_1_to_20.json'),
+            ) ??
+            '',
+      );
+      for (final l in levels.take(13)) {
+        game.progress.complete(l, const LevelWon(3, 3000, 100));
+      }
+      await tester.tap(find.text('Saga Map'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('node-14')).hitTestable(),
+        findsOneWidget,
+      );
+      final chest = find.byKey(const ValueKey('chest-13'));
+      final balance = game.coins;
+      await tester.tap(chest);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(game.coins, balance + 150);
+      await tester.tap(find.text('Continue'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.widget<TextButton>(chest).onPressed, isNull);
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Current level'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.byKey(const ValueKey('node-14')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Astral Treasury'));
+      await tester.pump();
+      expect(find.text('Obsidian Foundry'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'campaign advances through all 20 levels, including Tremor and Warden',
+    (tester) async {
+      final game = await _open(tester);
+      final diagnostics = <int>[];
+      game.onReconciled = diagnostics.add;
+      for (var n = 1; n <= 20; n++) {
+        await tester.ensureVisible(_enter);
+        await _start(tester, game);
+        final run = game.run!;
+        expect(run.level.levelId, n);
+        expect(game.stageTheme, StageTheme.forChapter(run.level.chapter));
+        game.update(3);
+        var shifts = 0;
+        for (var pair = 0; pair < run.board.totalPairs; pair++) {
+          final a = run.board.slots
+              .firstWhere(
+                (s) =>
+                    run.board.canReveal(s.slotId) &&
+                    run.board.canReveal(_mate(game, s.slotId)),
+              )
+              .slotId;
+          _resolvePicks(game, a, _mate(game, a));
+          if (run.phase == GamePhase.bossTurn) {
+            shifts++;
+            game.update(2.1);
+            game.flash();
+            game.update(2);
+            expect(
+              game.vaults.map((v) => v.snapshot),
+              orderedEquals(run.board.slots),
+            );
+          }
+        }
+        await _flushUi(tester);
+        if (n == 7) expect(game.result!.coins, 175);
+        if (n == 9) expect(shifts, 1);
+        if (n == 20) expect(run.bossHp, 0);
+        expect(game.progress.stars(n), 3);
+        if (n < 20) {
+          await tester.ensureVisible(find.text('Next Level'));
+          await tester.tap(find.text('Next Level'));
+          await _flushUi(tester);
+        }
+      }
+      expect(find.text('Next Level'), findsNothing);
+      expect(diagnostics, everyElement(0));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final level in [5, 10, 15]) {
     testWidgets(
       'boss level $level reconciles through swap, rotation and Flash',

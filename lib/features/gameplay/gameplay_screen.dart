@@ -9,9 +9,11 @@ import '../../data/local/feedback_preferences.dart';
 import '../../engine/fsm/game_state_machine.dart';
 import '../../engine/models/game_events.dart';
 import '../../engine/models/level_config.dart';
+import '../../engine/progression/session_progress.dart';
 import '../../game/components/boss_hud.dart';
 import '../../game/mflip_game.dart';
 import '../../game/themes/stage_theme.dart';
+import '../saga_map/saga_map_screen.dart';
 import 'boss_encounter_fixture.dart';
 import 'gameplay_hud.dart';
 
@@ -27,7 +29,8 @@ enum StageAspect {
 }
 
 class GameplayScreen extends StatefulWidget {
-  const GameplayScreen({super.key, this.encounterFixture});
+  const GameplayScreen({super.key, this.encounterFixture, this.progress});
+  final SessionProgress? progress;
   final LevelConfig? encounterFixture;
 
   static const Key stageKey = ValueKey<String>('gameplay-stage');
@@ -37,8 +40,8 @@ class GameplayScreen extends StatefulWidget {
 }
 
 class _GameplayScreenState extends State<GameplayScreen> {
-  static const _levelAsset = 'assets/levels/levels_1_to_5.json';
-  final _game = MFlipGame();
+  static const _levelAsset = 'assets/levels/levels_1_to_20.json';
+  late final _game = MFlipGame(progress: widget.progress);
   final _prefs = FeedbackPreferences();
   List<LevelConfig> _levels = const [];
   int _levelIndex = 0;
@@ -87,6 +90,8 @@ class _GameplayScreenState extends State<GameplayScreen> {
       if (!mounted) return;
       setState(() {
         _levels = levels;
+        _levelIndex = fixture == null ? _game.progress.current - 1 : 0;
+        _game.prepareLevel(_levels[_levelIndex]);
         _loadFailed = false;
       });
     } on Object {
@@ -125,10 +130,34 @@ class _GameplayScreenState extends State<GameplayScreen> {
     });
   }
 
+  Future<void> _map() async {
+    final id = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) =>
+            SagaMapScreen(progress: _game.progress, levels: _levels),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      if (id != null && _game.progress.unlocked(id)) {
+        _levelIndex = id - 1;
+        _game.prepareLevel(_levels[_levelIndex]);
+        _preparing = true;
+      }
+    });
+  }
+
+  Widget get _mapButton => TextButton.icon(
+    onPressed: _map,
+    icon: const Icon(Icons.map_outlined),
+    label: const Text('Saga Map'),
+  );
+
   void _next() {
     if (_levelIndex + 1 >= _levels.length) return;
     setState(() {
       _levelIndex++;
+      _game.prepareLevel(_levels[_levelIndex]);
       _preparing = true;
     });
   }
@@ -357,6 +386,22 @@ class _GameplayScreenState extends State<GameplayScreen> {
         ),
       );
 
+  String _hint(int level) => switch (level) {
+    6 => 'Match beside a chain to break it',
+    7 => 'Gold pair • +75 coins and +2 moves',
+    8 => 'Tap ice once to crack it, again to reveal',
+    9 => 'Vault Tremor • two vaults swap halfway',
+    11 ||
+    12 ||
+    13 ||
+    14 ||
+    16 ||
+    17 ||
+    18 ||
+    19 => 'Match beside chains and tap ice to crack it',
+    _ => 'Match every relic pair',
+  };
+
   Widget _preparePanel(int level) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -377,7 +422,7 @@ class _GameplayScreenState extends State<GameplayScreen> {
       ),
       const SizedBox(height: 6),
       Text(
-        'Level $level · ${(_levels.isEmpty ? null : _levels[_levelIndex].boss?.name) ?? 'Match every relic pair'}',
+        'Level $level · ${(_levels.isEmpty ? null : _levels[_levelIndex].boss?.name) ?? _hint(level)}',
         textAlign: TextAlign.center,
         style: const TextStyle(color: cryptQuiet, fontSize: 12),
       ),
@@ -413,6 +458,7 @@ class _GameplayScreenState extends State<GameplayScreen> {
           ),
           child: const Text('Enter the crypt'),
         ),
+      if (_levels.length > 1) _mapButton,
     ],
   );
 
@@ -527,6 +573,7 @@ class _GameplayScreenState extends State<GameplayScreen> {
           spacing: 8,
           children: [
             OutlinedButton(onPressed: _start, child: const Text('Retry')),
+            if (_levels.length > 1) _mapButton,
             if (won && more)
               FilledButton(onPressed: _next, child: const Text('Next Level')),
             if (!won)

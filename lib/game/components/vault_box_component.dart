@@ -62,8 +62,9 @@ final class VaultBoxComponent extends PositionComponent
     ..style = PaintingStyle.stroke
     ..strokeWidth = 3;
   static final _frostPaint = Paint()
-    ..color = const Color(0xb075d0ff)
-    ..strokeWidth = 2
+    ..color = const Color(0xffe4ffff)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 5
     ..strokeCap = StrokeCap.round;
   static final _frostCracks = Path()
     ..moveTo(50, 24)
@@ -87,7 +88,12 @@ final class VaultBoxComponent extends PositionComponent
   VaultSlot get snapshot => _slot;
   VaultVisual get visual => _visual;
 
+  double _shatter = 0;
   void reconcile(VaultSlot slot) {
+    if (_slot.modifier == SlotModifier.chained &&
+        slot.modifier != SlotModifier.chained) {
+      _shatter = 1;
+    }
     if (_slot.relicId != slot.relicId) _clearStillFrames();
     _slot = slot;
     bossWarningProgress = null;
@@ -124,6 +130,7 @@ final class VaultBoxComponent extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
+    _shatter = math.max(0, _shatter - dt * 3.5);
     final target =
         (_pressedPointers.isNotEmpty || isHovered) && canPick(_slot.slotId)
         ? math.pi / 45
@@ -203,15 +210,91 @@ final class VaultBoxComponent extends PositionComponent
     canvas.restore();
   }
 
+  static final _links = [
+    for (var i = -2; i <= 2; i++)
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(i * 16.0, 0),
+          width: 22,
+          height: i.isEven ? 12 : 7,
+        ),
+        const Radius.circular(7),
+      ),
+  ];
+
   void _drawOverlays(Canvas canvas) {
     if (_slot.modifier == SlotModifier.frost && _visual == VaultVisual.closed) {
+      canvas.drawRRect(_warningBounds, _paint..color = const Color(0xa0136cb9));
+      canvas.drawRRect(
+        _warningBounds,
+        _edge
+          ..color = const Color(0xff88e9ff)
+          ..strokeWidth = 3,
+      );
+      _edge.strokeWidth = 1.3;
       canvas.drawPath(_frostCracks, _frostPaint);
+    }
+    if (_slot.modifier == SlotModifier.chained &&
+            _visual == VaultVisual.closed ||
+        _shatter > 0) {
+      for (final direction in const [-1, 1]) {
+        canvas.save();
+        canvas.translate(50, 49);
+        canvas.rotate(direction * .63);
+        for (var i = -2; i <= 2; i++) {
+          if (i == 0 && _shatter > 0) continue;
+          final link = _shatter == 0
+              ? _links[i + 2]
+              : _links[i + 2].shift(Offset(i.sign * (1 - _shatter) * 21, 0));
+          canvas.drawRRect(
+            link,
+            _edge
+              ..strokeWidth = 8
+              ..color = const Color(0xff261d33),
+          );
+          canvas.drawRRect(
+            link,
+            _edge
+              ..strokeWidth = 4
+              ..color = const Color(0xffcfdbed),
+          );
+        }
+        canvas.restore();
+      }
+      _edge.strokeWidth = 1.3;
+    }
+    if (_slot.modifier == SlotModifier.golden &&
+        _visual != VaultVisual.matched) {
+      canvas.drawRRect(
+        _warningBounds,
+        _edge
+          ..color = const Color(0xffffe564)
+          ..strokeWidth = 4,
+      );
+      _edge.strokeWidth = 1.3;
+      canvas.drawCircle(
+        const Offset(82, 17),
+        15,
+        _paint..color = const Color(0xff96380c),
+      );
+      canvas.drawPath(_goldStar, _paint..color = const Color(0xffffec61));
     }
     if (bossWarningProgress != null) {
       canvas.drawRect(const Rect.fromLTRB(-12, -12, 112, 112), _warningPaint);
       canvas.drawRRect(_warningBounds, _warningEdge);
     }
   }
+
+  static final _goldStar = Path()
+    ..moveTo(82, 3)
+    ..lineTo(86, 13)
+    ..lineTo(96, 17)
+    ..lineTo(86, 21)
+    ..lineTo(82, 31)
+    ..lineTo(78, 21)
+    ..lineTo(68, 17)
+    ..lineTo(78, 13)
+    ..close();
 
   static double _spring(double progress) {
     final t = progress - 1;

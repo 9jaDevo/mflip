@@ -48,6 +48,7 @@ final class LevelConfig {
     this.targetScore2Star,
     this.targetScore3Star,
     this.boss,
+    this.tremor = false,
     Map<int, SlotModifier> modifiers = const {},
   }) : modifiers = Map.unmodifiable(modifiers) {
     BoardModel.validateDimensions(rows, cols);
@@ -102,6 +103,7 @@ final class LevelConfig {
       targetScore2Star: _read<int?>(json, 'targetScore2Star'),
       targetScore3Star: _read<int?>(json, 'targetScore3Star'),
       boss: boss,
+      tremor: json.containsKey('tremor') ? _read<bool>(json, 'tremor') : false,
       modifiers: modifiers,
     );
   }
@@ -118,6 +120,7 @@ final class LevelConfig {
   final int? targetScore2Star;
   final int? targetScore3Star;
   final BossConfig? boss;
+  final bool tremor;
   final Map<int, SlotModifier> modifiers;
 
   bool get isBoss => boss != null;
@@ -136,6 +139,7 @@ final class LevelConfig {
     'isBoss': isBoss,
     'bossId': bossId,
     'boss': boss?.toJson(),
+    if (tremor) 'tremor': true,
     'modifiers': {
       for (final entry in modifiers.entries) '${entry.key}': entry.value.name,
     },

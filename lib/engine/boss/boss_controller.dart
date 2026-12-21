@@ -24,7 +24,7 @@ final class BossController {
     if (_movesUntilSwap != 0 || !canAct) return const [];
     final pool = [
       for (final slot in board.slots)
-        if (slot.state == SlotState.faceDown) slot.slotId,
+        if (board.canReveal(slot.slotId)) slot.slotId,
     ];
     if (pool.length < definition.minTargets || (_blockSwap?.call() ?? false)) {
       return const [];

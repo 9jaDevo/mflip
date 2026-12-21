@@ -60,6 +60,12 @@ final class PairMatched extends GameEvent {
   final int pointsAwarded;
 }
 
+final class GoldenPairAwarded extends GameEvent {
+  GoldenPairAwarded();
+  int get coins => 75;
+  int get moves => 2;
+}
+
 final class PairMismatched extends GameEvent {
   const PairMismatched(this.slotA, this.slotB, this.cue);
   final int slotA;

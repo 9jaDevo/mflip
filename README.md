@@ -4,8 +4,34 @@ A 2.5D mystery-box and vault matching puzzle game, built with **Flutter + Flame 
 
 Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026 (Event Mini Game category).
 
-> **Status: Phase 4, playable Sunlit Crypt.** Play Levels 1–5 with the Pure Dart
-> engine and procedural Flame vault art. Level 5 ends with Vault Mimic I.
+> **Phase 5A** covers Levels 1–20 in Sunlit Crypt and Cobalt Catacombs.
+> Open Saga Map before a run or from the results panel. Campaign progress,
+> rewards and claims reset when the app process ends.
+
+## Campaign tuning
+
+The active catalog is [levels_1_to_20.json](assets/levels/levels_1_to_20.json).
+The original five-level file remains a regression reference. Coordinates are
+zero-based, row-major slot IDs. These are local choices where Blueprint §2.1
+gives ranges or leaves quantities open.
+
+| Levels | Moves in order | Starting chains / frost per board |
+| --- | --- | --- |
+| 6–9 | 27, 27, 26, 26 | 2/0, golden pair at 6 and 13, 0/4, halfway Tremor |
+| 11–14 | 34, 33, 33, 32 | 2/2, 2/3, 2/4, 3/4 |
+| 16–20 | 36, 35, 34, 32, 36 | 2/5, 3/5, 3/6, 3/7, 2/6 |
+
+Chains stay anchored until an orthogonal neighbor matches. Each has more
+unchained neighbors than there are chains, so at least one neighbor has a
+free mate even after a swap. Frost travels with the relic. The Warden has
+the accepted swap cadence and HP with static starting seals only.
+
+Clearing chapter nodes 3, 7 and 10 opens each corresponding chest for one
+claim. Provisional rewards are 150/250/400 coins, one Flash Peek/Boss
+Shield/Wildcard respectively and 15/20/30 minutes of Unlimited Vault Keys.
+Time stacks from the later of claim time and the previous expiry. Boosters
+and key time are session inventory only. No energy gate or booster activation
+is included. The golden pair pays once per run on match, including on replays.
 
 ## Architecture
 

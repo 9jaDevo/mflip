@@ -3,6 +3,7 @@ import '../boss/boss_definition.dart';
 import '../models/board_model.dart';
 import '../models/game_events.dart';
 import '../models/level_config.dart';
+import '../models/seeded_random.dart';
 import '../models/vault_slot.dart';
 import '../scoring/score_calculator.dart';
 
@@ -52,6 +53,7 @@ final class GameStateMachine {
          modifiers: level.modifiers,
        ) {
     _movesRemaining = startingMoves;
+    if (level.tremor) _tremor = SeededRandom(seed + 104729);
     final definition = BossDefinition.forId(level.bossId);
     if (definition != null) {
       if (definition.maxHp > 0 && definition.maxHp != _board.totalPairs) {
@@ -84,6 +86,9 @@ final class GameStateMachine {
   AnimationCue? _pendingCue;
 
   BossController? _boss;
+  SeededRandom? _tremor;
+  int _goldCoins = 0;
+  int get goldCoins => _goldCoins;
   List<int> _swapTargets = const [];
   bool _swapAnimating = false;
 
@@ -170,6 +175,14 @@ final class GameStateMachine {
       return [PairMismatched(slotA, slotB, hold)];
     }
 
+    GoldenPairAwarded? reward;
+    if (_goldCoins == 0 &&
+        _board.slots[slotA].modifier == SlotModifier.golden &&
+        _board.slots[slotB].modifier == SlotModifier.golden) {
+      reward = GoldenPairAwarded();
+      _movesRemaining += reward.moves;
+      _goldCoins = reward.coins;
+    }
     _board = _board.matchRevealedPair();
     _comboStreak++;
     if (_comboStreak > _maxCombo) _maxCombo = _comboStreak;
@@ -177,6 +190,7 @@ final class GameStateMachine {
     _score += points;
     return [
       PairMatched(slotA, slotB, _comboStreak, points),
+      ?reward,
       if (boss?.shieldBreak == true && points >= 200) const BossShieldBroken(),
       ..._finishTurn(),
     ];
@@ -287,7 +301,24 @@ final class GameStateMachine {
       ];
     }
     if (_movesRemaining == 0) return [_lose(LossReason.movesExhausted)];
-    final targets = _boss?.afterMove(_board, canAct: true);
+    var targets = _boss?.afterMove(_board, canAct: true);
+    final random = _tremor;
+    if (random != null && _board.pairsMatched == _board.totalPairs ~/ 2) {
+      _tremor = null;
+      final pool = [
+        for (final slot in _board.slots)
+          if (_board.canReveal(slot.slotId)) slot.slotId,
+      ];
+      if (pool.length >= 2) {
+        final a = pool.removeAt(random.nextInt(pool.length));
+        pool.removeWhere(
+          (i) => _board.slots[i].relicId == _board.slots[a].relicId,
+        );
+        if (pool.isNotEmpty) {
+          targets = List.unmodifiable([a, pool[random.nextInt(pool.length)]]);
+        }
+      }
+    }
     if (targets != null && targets.isNotEmpty) {
       _swapTargets = targets;
       return [

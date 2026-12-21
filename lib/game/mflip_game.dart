@@ -11,7 +11,7 @@ import '../engine/models/board_model.dart';
 import '../engine/models/game_events.dart';
 import '../engine/models/level_config.dart';
 import '../engine/models/vault_slot.dart';
-import '../engine/scoring/score_calculator.dart';
+import '../engine/progression/session_progress.dart';
 import 'audio/sound_engine.dart';
 import 'components/relic_art.dart';
 import 'components/vault_art.dart';
@@ -47,14 +47,19 @@ class _VisualCue {
 /// Owns presentation resources and maps ordered engine events to frame-driven
 /// cues. Every completion passes the original engine cue back exactly once.
 class MFlipGame extends FlameGame {
-  MFlipGame({SoundEngine? sound, HapticsEngine? haptics})
-    : sound = sound ?? SoundEngine(),
-      haptics = haptics ?? HapticsEngine();
+  MFlipGame({
+    SessionProgress? progress,
+    SoundEngine? sound,
+    HapticsEngine? haptics,
+  }) : progress = progress ?? SessionProgress(),
+       sound = sound ?? SoundEngine(),
+       haptics = haptics ?? HapticsEngine();
 
   final SoundEngine sound;
   final HapticsEngine haptics;
   final _random = math.Random();
-  final _bestStars = <int, int>{};
+  final SessionProgress progress;
+  double _goldEffect = 0;
   final _vaults = <VaultBoxComponent>[];
   final _bursts = <MatchBurst>[];
   GameStateMachine? _run;
@@ -81,7 +86,7 @@ class MFlipGame extends FlameGame {
     ..strokeWidth = 2.6;
   bool _disposed = false;
   bool isReady = false;
-  int coins = 500;
+  int get coins => progress.coins;
   RunResult? result;
   VoidCallback? onChanged;
 
@@ -142,18 +147,25 @@ class MFlipGame extends FlameGame {
     }
   }
 
-  void startRun(LevelConfig level, {required bool assist, int? seed}) {
-    if (!isReady || _disposed || (_run != null && result == null)) return;
+  void prepareLevel(LevelConfig level) {
+    if (_disposed || (_run != null && result == null)) return;
+    _run = null;
     _cue = null;
     _bursts.clear();
     _shieldEffect = 0;
+    _goldEffect = 0;
     for (final vault in _vaults) {
       vault.releaseVisuals();
     }
-    world.removeAll(_vaults);
+    if (_vaults.isNotEmpty) world.removeAll(_vaults);
     _vaults.clear();
     result = null;
     _setTheme(StageTheme.forChapter(level.chapter));
+  }
+
+  void startRun(LevelConfig level, {required bool assist, int? seed}) {
+    if (!isReady || _disposed || (_run != null && result == null)) return;
+    prepareLevel(level);
     final run = _run = GameStateMachine(
       level,
       seed: seed ?? _random.nextInt(2147483646),
@@ -301,6 +313,9 @@ class MFlipGame extends FlameGame {
           ]);
           sound.play(VaultSound.match, combo: comboStreak);
           haptics.mediumMatch();
+        case GoldenPairAwarded():
+          progress.awardGolden(event);
+          _goldEffect = 1.35;
         case PairMismatched(:final slotA, :final slotB, :final cue):
           _cue = _VisualCue(_CueKind.mismatch, cue, [slotA, slotB]);
           for (final id in [slotA, slotB]) {
@@ -343,26 +358,19 @@ class MFlipGame extends FlameGame {
           _cue = null;
         case BoardReconcileRequired(:final snapshot):
           reconcileAllVisualsFromBoardModel(snapshot);
-        case LevelWon(:final stars, :final score, :final coins):
+        case LevelWon(:final stars, :final score):
           final moves = run.movesRemaining * 75;
           final time = (run.timeRemaining?.inSeconds ?? 0) * 10;
-          final previous = _bestStars[run.level.levelId] ?? 0;
-          final award = previous == 0
-              ? coins
-              : stars > previous
-              ? coins - ScoreCalculator.coinsForStars(previous)
-              : previous == 3
-              ? 0
-              : 10;
-          if (stars > previous) _bestStars[run.level.levelId] = stars;
-          this.coins += award;
+          final award = progress.unlocked(run.level.levelId)
+              ? progress.complete(run.level, event)
+              : event.coins; // Standalone encounter fixture outside campaign.
           result = (
             stars: stars,
             pairPoints: score - moves - time,
             moveBonus: moves,
             timeBonus: time,
             total: score,
-            coins: award,
+            coins: award + run.goldCoins,
             loss: null,
           );
           _cue = null;
@@ -392,6 +400,7 @@ class MFlipGame extends FlameGame {
     for (final burst in _bursts) {
       burst.elapsed += dt;
     }
+    _goldEffect = math.max(0, _goldEffect - dt);
     _shieldEffect = math.max(0, _shieldEffect - dt);
     _bursts.removeWhere((burst) => burst.finished);
     // Effects emitted by this frame's cue must first render at age zero.
@@ -478,7 +487,15 @@ class MFlipGame extends FlameGame {
       burst.render(canvas, origin);
     }
     final last = _bursts.lastOrNull;
-    if (_shieldEffect > 0) {
+    if (_goldEffect > 0) {
+      _drawLabel(
+        canvas,
+        '+75 COINS   +2 MOVES',
+        Offset(center.dx, _indicator.dy),
+        15,
+        _goldEffect.clamp(0, 1),
+      );
+    } else if (_shieldEffect > 0) {
       _drawLabel(
         canvas,
         'SHIELD BREAK',
