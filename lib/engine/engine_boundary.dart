@@ -25,9 +25,8 @@
 /// 3. **No upward imports.** The engine never imports `lib/game/`,
 ///    `lib/features/`, `lib/data/`, `lib/services/`, `main.dart` or
 ///    `app.dart`, whether by `package:mflip/...` or by a relative path.
-/// 4. **Deterministic.** Randomness comes from an injected, seedable
-///    `dart:math` `Random`, never from wall-clock time, so levels and replays
-///    reproduce exactly in tests.
+/// 4. **Deterministic.** Callers supply the board seed and elapsed gameplay
+///    time. The engine uses a stable shuffle and never reads a wall clock.
 /// 5. **Immutable models.** State transitions return new values; prefer
 ///    `package:equatable` for value equality.
 ///
@@ -41,10 +40,6 @@
 /// Widening an allowlist is an architectural decision: change it here, in
 /// review, never by working around the checker.
 ///
-/// ## Phase 1 scope
-///
-/// The sub-folders `fsm/`, `models/`, `levels/` and `scoring/` are
-/// intentionally empty. Matching mechanics and the FSM arrive in Phase 2.
 library;
 
 /// Machine-readable form of the engine boundary, consumed by

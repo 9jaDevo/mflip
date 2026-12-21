@@ -1,0 +1,83 @@
+[
+  {
+    "levelId": 1,
+    "chapter": 1,
+    "rows": 2,
+    "cols": 3,
+    "moves": 10,
+    "timerSec": 45,
+    "peekSec": 3,
+    "targetScore2Star": null,
+    "targetScore3Star": null,
+    "isBoss": false,
+    "bossId": null,
+    "boss": null,
+    "modifiers": {}
+  },
+  {
+    "levelId": 2,
+    "chapter": 1,
+    "rows": 2,
+    "cols": 4,
+    "moves": 12,
+    "timerSec": 60,
+    "peekSec": 3,
+    "targetScore2Star": null,
+    "targetScore3Star": null,
+    "isBoss": false,
+    "bossId": null,
+    "boss": null,
+    "modifiers": {}
+  },
+  {
+    "levelId": 3,
+    "chapter": 1,
+    "rows": 3,
+    "cols": 4,
+    "moves": 16,
+    "timerSec": 75,
+    "peekSec": 3,
+    "targetScore2Star": null,
+    "targetScore3Star": null,
+    "isBoss": false,
+    "bossId": null,
+    "boss": null,
+    "modifiers": {}
+  },
+  {
+    "levelId": 4,
+    "chapter": 1,
+    "rows": 4,
+    "cols": 4,
+    "moves": 22,
+    "timerSec": 90,
+    "peekSec": 3,
+    "targetScore2Star": null,
+    "targetScore3Star": null,
+    "isBoss": false,
+    "bossId": null,
+    "boss": null,
+    "modifiers": {}
+  },
+  {
+    "levelId": 5,
+    "chapter": 1,
+    "rows": 4,
+    "cols": 4,
+    "moves": 22,
+    "timerSec": 95,
+    "peekSec": 3,
+    "targetScore2Star": null,
+    "targetScore3Star": null,
+    "isBoss": true,
+    "bossId": "vault_mimic_i",
+    "boss": {
+      "id": "vault_mimic_i",
+      "name": "Vault Mimic I",
+      "swapSlots": 2,
+      "swapEveryMoves": 4,
+      "telegraphMs": 1500
+    },
+    "modifiers": {}
+  }
+]

@@ -4,8 +4,8 @@ A 2.5D mystery-box and vault matching puzzle game, built with **Flutter + Flame 
 
 Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026 (Event Mini Game category).
 
-> **Status: Phase 1, project scaffolding.** The app boots into a placeholder 3x2 vault grid.
-> Matching mechanics, the game FSM and all later features are not implemented yet.
+> **Status: Phase 2, core matching engine.** The Pure Dart engine implements seeded
+> boards and matching. The app still boots into the Phase 1 placeholder 3x2 grid.
 
 ## Architecture
 
@@ -21,6 +21,11 @@ mFlip has four strictly separated layers. Dependencies point inward, toward the 
 The engine boundary is documented in [`lib/engine/engine_boundary.dart`](lib/engine/engine_boundary.dart).
 It is enforced by [`tool/check_engine_boundary.dart`](tool/check_engine_boundary.dart),
 which runs in CI and inside `flutter test`.
+
+The engine returns ordered events from commands. Pass each event's animation
+cue back to its matching completion method. Supply gameplay elapsed time with
+`advanceTime`; the timer starts after the initial peek and includes flip,
+mismatch hold, and Flash time. Assist Mode disables the timer.
 
 ```
 lib/
