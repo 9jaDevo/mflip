@@ -26,7 +26,28 @@ final class WalletRequestException implements Exception {
   final String message;
 }
 
-final class FirebaseWalletClient implements WalletGateway {
+abstract interface class ReceiptLookup {
+  Future<ReceiptState> purchaseStatus(
+    String uid,
+    ShopProduct product,
+    String transaction,
+  );
+}
+
+final class FirebaseWalletClient implements WalletGateway, ReceiptLookup {
+  @override
+  Future<ReceiptState> purchaseStatus(
+    String uid,
+    ShopProduct product,
+    String transaction,
+  ) async {
+    final result = await _request(uid, '/purchase-status', {
+      'product': product.id,
+      'transaction': transaction,
+    });
+    return ReceiptState.values.byName(result['state'] as String);
+  }
+
   FirebaseWalletClient(this.endpoint);
   final Uri endpoint;
   static Uri? qaEndpoint(String config) {

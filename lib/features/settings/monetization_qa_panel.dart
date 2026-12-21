@@ -41,6 +41,7 @@ class _MonetizationQaPanelState extends State<MonetizationQaPanel> {
     return switch (result) {
       PurchaseState.pendingVerification =>
         'Sent to the store. Refresh the wallet after server verification.',
+      PurchaseState.alreadyOwned => 'Already owned. Restore purchases.',
       PurchaseState.cancelled => 'Purchase cancelled',
       PurchaseState.failed => 'Store verification unavailable',
       PurchaseState.unavailable => 'Product unavailable',

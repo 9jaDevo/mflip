@@ -95,6 +95,26 @@ void _resolvePicks(MFlipGame game, int a, int b) {
 }
 
 void main() {
+  testWidgets('map opens the shop and returns without starting a run', (
+    tester,
+  ) async {
+    final game = await _open(tester);
+    await tester.tap(find.text('Saga Map'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Vault Shop'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Restore Purchases'), findsOneWidget);
+    expect(find.text('Starter Vault Bundle'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byTooltip('Current level'), findsOneWidget);
+    expect(game.run, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'victory opens the map, respects locks and starts the selected level',
     (tester) async {

@@ -73,7 +73,30 @@ export class Ledger {
     this.roll = roll;
   }
   async wallet(uid) {
-    return this.store.run(async (tx) => view(await tx.get(walletKey(uid)) ?? fresh(), this.clock()));
+    return this.store.run(async (tx) => {
+      const now = this.clock();
+      const wallet = await tx.get(walletKey(uid)) ?? fresh();
+      const owned = [];
+      for (const product of Object.keys(products).filter(id => products[id].permanent)) {
+        if ((await tx.get('permanent:' + uid + ':' + product))?.active) owned.push(product);
+      }
+      const daily = await tx.get('daily:' + uid + ':passCheckIn:' + day(now));
+      const period = wallet.pass && await tx.get('passClaims:' + uid + ':' + wallet.pass.key);
+      return {
+        ...view(wallet, now), owned, passExpired: !passActive(wallet, now) && wallet.latestPassPeriod != null,
+        claimedToday: !!daily, periodCoins: period?.coins ?? 0,
+      };
+    });
+  }
+
+  async purchaseStatus(uid, product, transaction) {
+    requireCondition(Object.hasOwn(products, product) && typeof transaction === 'string' &&
+      transaction.length > 0 && transaction.length <= 256, 400, 'invalid purchase reference');
+    return this.store.run(async tx => {
+      const receipt = await tx.get('purchase:SANDBOX:TEST_STORE:' + transaction);
+      if (receipt?.uid !== uid || receipt.product !== product) return { state: 'pending' };
+      return { state: receipt.active && !receipt.refunded ? 'verified' : 'reversed' };
+    });
   }
   writeWallet(tx, uid, wallet) {
     wallet.revision++;

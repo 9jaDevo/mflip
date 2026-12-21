@@ -95,6 +95,7 @@ const server = createServer(async (req, res) => {
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
+    if (path === '/purchase-status') return reply(res, 200, await ledger.purchaseStatus(uid, data.product, data.transaction));
     if (path === '/actions') return reply(res, 200, await ledger.action(uid, data.action, data.id));
     if (path === '/ad-challenges') {
       if (typeof data.unit !== 'string' || callbackUnit(data.unit) !== data.unit) throw new SettlementError(503, 'verified ads unavailable for this unit');

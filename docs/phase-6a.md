@@ -137,6 +137,26 @@ and [iOS privacy setup](https://developers.google.com/admob/ios/privacy/strategi
   Verify native platform billing, cross-device account recovery and any
   supported refund and revocation scenarios in their respective QA environments.
 
+## Shop integration
+
+The Shop uses the current RevenueCat offering and its localized price strings.
+Only Test Store keys are accepted. Missing packages remain visible with checkout
+disabled. Campaign coins, paid coins and reward coins have separate balances.
+
+The original wallet summary could not distinguish the Starter Bundle from
+other purchases that suppress ads, or identify which checkout changed a balance.
+The authenticated wallet read now includes permanent ownership, Pass history,
+today's UTC claim and the current period total. The read-only
+`POST /purchase-status` looks up the signed Test Store receipt for the
+authenticated player, exact product and transaction. A mismatched request
+returns the same pending status as a missing receipt. These reads grant nothing.
+
+The Shop persists a pending receipt reference per player and retries on refresh
+or reopen. A deferred payment without a transaction ID stays unconfirmed.
+Restore refreshes the same account's server wallet. Verify native store-specific
+transaction identifiers and deferred-payment recovery before enabling any
+additional store.
+
 ## Production release gates
 
 - Replace the temporary QA tunnel with an approved stable mFlip-only HTTPS

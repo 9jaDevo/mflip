@@ -24,7 +24,13 @@ enum ShopProduct {
 
 typedef ShopOffering = ({ShopProduct product, String title, String price});
 
-enum PurchaseState { pendingVerification, cancelled, failed, unavailable }
+enum PurchaseState {
+  pendingVerification,
+  alreadyOwned,
+  cancelled,
+  failed,
+  unavailable,
+}
 
 enum WalletAction { buyMagnet, freeSpin, passCheckIn }
 
@@ -36,7 +42,11 @@ enum LevelTransition { next, map }
 
 final class WalletView {
   WalletView.fromJson(Map<String, Object?> json)
-    : paidCoins = json['paidCoins'] as int,
+    : owned = Set.unmodifiable((json['owned'] as List? ?? []).cast<String>()),
+      claimedToday = json['claimedToday'] == true,
+      passExpired = json['passExpired'] == true,
+      periodCoins = json['periodCoins'] as int? ?? 0,
+      paidCoins = json['paidCoins'] as int,
       promoCoins = json['promoCoins'] as int,
       keys = json['keys'] as int,
       maxKeys = json['maxKeys'] as int,
@@ -53,6 +63,9 @@ final class WalletView {
   static DateTime? _date(Object? millis) => millis is int && millis > 0
       ? DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true)
       : null;
+  final Set<String> owned;
+  final bool claimedToday, passExpired;
+  final int periodCoins;
   final int paidCoins, promoCoins, keys, maxKeys, revision;
   final Map<String, int> boosters;
   final WalletEntitlements entitlements;
@@ -69,7 +82,10 @@ final class WalletEntitlements {
   final DateTime? vaultPassUntil, unlimitedKeysUntil;
 }
 
+enum ReceiptState { pending, verified, reversed }
+
 abstract interface class PurchaseCatalog {
+  String? get transactionId;
   Future<List<ShopOffering>> offerings(String uid);
   Future<PurchaseState> purchase(String uid, ShopProduct product);
   Future<PurchaseState> restore(String uid);

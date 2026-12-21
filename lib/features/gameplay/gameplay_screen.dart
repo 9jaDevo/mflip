@@ -18,6 +18,7 @@ import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../saga_map/saga_map_screen.dart';
 import '../settings/monetization_qa_panel.dart';
+import '../shop/shop_screen.dart';
 import 'boss_encounter_fixture.dart';
 import 'gameplay_hud.dart';
 
@@ -243,6 +244,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => SagaMapScreen(
+          onShop: _shop,
           progress: _game.progress,
           levels: _levels,
           onClaim: widget.saves == null
@@ -263,6 +265,29 @@ class _GameplayScreenState extends State<GameplayScreen>
       }
     });
   }
+
+  void _shop({bool restore = false}) {
+    if (_startingTransition ||
+        _rewardBusy ||
+        (!_preparing && _game.result == null)) {
+      return;
+    }
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ShopScreen(
+          coins: _game.progress.coins,
+          service: widget.monetization,
+          restoreOnOpen: restore,
+        ),
+      ),
+    );
+  }
+
+  Widget get _shopButton => TextButton.icon(
+    onPressed: _rewardBusy ? null : _shop,
+    icon: const Icon(Icons.storefront),
+    label: const Text('Vault Shop'),
+  );
 
   Widget get _mapButton => TextButton.icon(
     onPressed: _map,
@@ -383,6 +408,14 @@ class _GameplayScreenState extends State<GameplayScreen>
                       unawaited(_saveQueue);
                     },
                   ),
+                  if (_preparing || _game.result != null)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _shop(restore: true);
+                      },
+                      child: const Text('Restore Purchases'),
+                    ),
                   if (widget.monetization
                       case final MonetizationSession service) ...[
                     TextButton(
@@ -698,7 +731,10 @@ class _GameplayScreenState extends State<GameplayScreen>
           ),
           child: const Text('Enter the crypt'),
         ),
-      if (_levels.length > 1) _mapButton,
+      Wrap(
+        alignment: WrapAlignment.center,
+        children: [if (_levels.length > 1) _mapButton, _shopButton],
+      ),
     ],
   );
 
@@ -834,6 +870,7 @@ class _GameplayScreenState extends State<GameplayScreen>
               child: const Text('Retry'),
             ),
             if (_levels.length > 1) _mapButton,
+            _shopButton,
             if (won && more)
               FilledButton(onPressed: _next, child: const Text('Next Level')),
             if (!won)

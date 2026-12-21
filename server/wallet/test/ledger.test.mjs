@@ -30,6 +30,20 @@ const product = (overrides = {}) => ({
 const op = (i) => 'operation-id-' + String(i).padStart(5, '0');
 const fails = (promise, status) => assert.rejects(promise, { status });
 
+test('shop receipt lookup is owner and SKU bound and reflects reversals', async () => {
+  const ledger = new Ledger(new MemoryTransactions(), {clock: () => start});
+  const starter = product({product:'mflip_starter_pack', key:'SANDBOX:TEST_STORE:order'});
+  await ledger.purchase(starter);
+  const read = (uid, sku) => ledger.purchaseStatus(uid, sku, 'order');
+  assert.deepEqual(await read('player', starter.product), {state:'verified'});
+  assert.deepEqual(await read('other', starter.product), {state:'pending'});
+  assert.deepEqual(await read('player', 'mflip_coins_small'), {state:'pending'});
+  assert.deepEqual((await ledger.wallet('player')).owned, [starter.product]);
+  await ledger.purchase({...starter, action:'refund',id:'reversal',at:start+1});
+  assert.deepEqual(await read('player', starter.product), {state:'reversed'});
+  assert.deepEqual((await ledger.wallet('player')).owned, []);
+});
+
 test('concurrent duplicate purchases and receipt theft settle only once', async () => {
   const ledger = new Ledger(new MemoryTransactions());
   await Promise.all([

@@ -14,7 +14,9 @@ class SagaMapScreen extends StatefulWidget {
     required this.progress,
     required this.levels,
     this.onClaim,
+    this.onShop,
   });
+  final VoidCallback? onShop;
   final SessionProgress progress;
   final List<LevelConfig> levels;
   final Future<void> Function()? onClaim;
@@ -132,6 +134,12 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                       size: 19,
                     ),
                     Text(' ${progress.coins}'),
+                    if (widget.onShop != null)
+                      IconButton(
+                        onPressed: widget.onShop,
+                        tooltip: 'Vault Shop',
+                        icon: const Icon(Icons.storefront, color: _gold),
+                      ),
                     IconButton(
                       onPressed: () => _locate(true),
                       tooltip: 'Current level',
