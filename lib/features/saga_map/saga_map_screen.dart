@@ -15,7 +15,9 @@ class SagaMapScreen extends StatefulWidget {
     required this.levels,
     this.onClaim,
     this.onShop,
+    this.status,
   });
+  final Widget? status;
   final VoidCallback? onShop;
   final SessionProgress progress;
   final List<LevelConfig> levels;
@@ -143,6 +145,7 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                     ),
                   ],
                 ),
+                if (widget.status != null) widget.status!,
                 Expanded(
                   child: Scrollbar(
                     controller: _scroll,

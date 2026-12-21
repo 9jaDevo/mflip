@@ -88,6 +88,25 @@ export class Competition {
     this.clock = clock;
   }
 
+  // Read only server settlements, scoped to the authenticated account.
+  async status(uid) {
+    const now = this.clock(), date = stamp(now);
+    return this.store.run(async tx => {
+      const login = await tx.get('loginCursor:' + uid);
+      const claimed = login?.day === date;
+      const free = await tx.get('daily:' + uid + ':freeSpin:' + date);
+      const extra = await tx.get('rewardQuota:' + uid + ':spin:' + date);
+      const seat = await tx.get('leagueSeat:' + week(now) + ':' + uid);
+      const crown = await tx.get('dailyCrown:' + uid + ':' + date);
+      return {
+        date, claimed, tier: seat?.tier ?? null, crown: crown?.coins ?? null,
+        streak: claimed ? login.streak : login?.day === stamp(now - dayMs) ? login.streak % 7 + 1 : 1,
+        free: free ? free.result ?? {} : null, extra: extra ? extra.reward ?? {} : null,
+        player: createHash('sha256').update(uid).digest('hex').slice(0, 16),
+      };
+    });
+  }
+
   async begin(uid) {
     const id = randomUUID(), issued = this.clock();
     const date = stamp(issued);

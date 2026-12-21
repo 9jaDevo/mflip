@@ -35,7 +35,10 @@ final class GameplayHud extends StatelessWidget {
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _Stat('LEVEL', '$level'),
+          if (run?.level.levelId == 100)
+            const _Stat('DAILY', '6×4')
+          else
+            _Stat('LEVEL', '$level'),
           if (run != null) ...[
             _Stat(
               'MOVES',
@@ -43,7 +46,7 @@ final class GameplayHud extends StatelessWidget {
               primary: true,
               warning: run.movesRemaining <= 2,
             ),
-            if (run.ranked)
+            if (run.timeRemaining != null)
               _Stat(
                 'TIME',
                 '${game.secondsRemaining}s',

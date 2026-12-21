@@ -90,6 +90,14 @@ class MFlipGame extends FlameGame {
   double _gridLeft = 0, _gridTop = 0, _stride = 0;
   Offset _indicator = Offset.zero;
   final _countdownLabels = <int, Paragraph>{};
+  final _pointer = Path()
+    ..moveTo(-12, -18)
+    ..lineTo(0, 0)
+    ..lineTo(12, -18)
+    ..lineTo(0, -13)
+    ..close();
+  final _pointerPaint = Paint()..color = const Color(0xffffdb70);
+  double _pointerTime = 0;
   final _tutorialMarker = Paint()
     ..color = const Color(0xffffdc83)
     ..style = PaintingStyle.stroke
@@ -100,6 +108,7 @@ class MFlipGame extends FlameGame {
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2.6;
   bool _disposed = false;
+  bool showingIntro = false;
   bool isReady = false;
   int get coins => progress.coins;
   RunResult? result;
@@ -548,6 +557,8 @@ class MFlipGame extends FlameGame {
 
   @override
   void update(double dt) {
+    if (showingIntro) return;
+    if (_run?.tutorial == true) _pointerTime += dt;
     if (_disposed) return;
     for (final burst in _bursts) {
       burst.elapsed += dt;
@@ -642,6 +653,10 @@ class MFlipGame extends FlameGame {
         ),
         _tutorialMarker,
       );
+      canvas.save();
+      canvas.translate(center.x, center.y - 6 + 5 * math.sin(_pointerTime * 6));
+      canvas.drawPath(_pointer, _pointerPaint);
+      canvas.restore();
     }
     if (!hasLayout) return;
     final center = Offset(size.x / 2, size.y / 2);

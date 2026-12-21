@@ -18,6 +18,9 @@ import '../../game/themes/stage_theme.dart';
 import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
+import '../../services/notifications/native_reminders.dart';
+import '../retention/daily_vault_screen.dart';
+import '../retention/vault_status.dart';
 import '../saga_map/saga_map_screen.dart';
 import '../settings/monetization_qa_panel.dart';
 import '../shop/shop_screen.dart';
@@ -71,11 +74,40 @@ class _GameplayScreenState extends State<GameplayScreen>
   bool _settingsReady = false;
   bool _useWildcard = false, _useShield = false;
   DailyVault? _daily;
+  DailyCrown? _verifiedCrown;
+  bool get _competitive =>
+      _daily != null &&
+      widget.saves?.transactions['dailyTicket'] == _game.run?.runId;
+  void _walletChanged() {
+    if (!mounted || !_retention) return;
+    _syncKeys();
+    _refresh();
+  }
+
   bool get _retention =>
       widget.saves != null &&
       widget.encounterFixture == null &&
       !(kDebugMode && const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0);
   Timer? _keyRefresh;
+  final _reminders = NativeReminders();
+  bool _intro = false;
+  Timer? _introTimer;
+  bool get _heatShield => !_assist && _game.progress.winStreakCount == 3;
+  DateTime? _expiry() {
+    final dates = [
+      _game.progress.unlimitedKeysUntilUtc,
+      _verifiedExpiry('unlimited'),
+    ].whereType<DateTime>().toList()..sort();
+    return dates.lastOrNull;
+  }
+
+  Widget _status({bool map = false}) => VaultStatus(
+    _game.progress,
+    expiry: _expiry,
+    compact: map,
+    daily: () => _dailyControls(map: map),
+    refill: _refillKeys,
+  );
   DateTime? _verifiedExpiry(String name) {
     final service = widget.monetization;
     final record =
@@ -102,6 +134,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
     final pass = _verifiedExpiry('pass')?.isAfter(now) ?? false;
     _game.progress.regenerateKeys(now, pass ? 7 : 5);
+    unawaited(_reminders.sync(_game.progress));
   }
 
   void _finishFailure() {
@@ -114,6 +147,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       won: false,
       unlimited: _unlimited,
     );
+    unawaited(_reminders.sync(_game.progress));
     widget.saves!.checkpoint(null, settled: true);
   }
 
@@ -128,6 +162,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       won: false,
       unlimited: _unlimited,
     );
+    unawaited(_reminders.sync(_game.progress));
     widget.saves!.checkpoint(null, settled: true);
     return true;
   }
@@ -145,11 +180,32 @@ class _GameplayScreenState extends State<GameplayScreen>
   @override
   void initState() {
     super.initState();
+    _intro =
+        _retention &&
+        !_game.progress.tutorialStarted &&
+        _game.progress.current == 1 &&
+        widget.saves!.activeRun == null;
+    if (_intro) {
+      _game.showingIntro = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _introTimer = Timer(const Duration(milliseconds: 1500), () {
+          if (mounted) {
+            setState(() {
+              _intro = false;
+              _game.showingIntro = false;
+            });
+          }
+        });
+      });
+    }
+    widget.monetization?.authoritative.addListener(_walletChanged);
     _game.onChanged = _refresh;
     widget.monetization?.applyKey = (id) {
       if (!_retention) return false;
       _syncKeys();
       final result = _game.progress.grantLocalItem(id, keys: 1);
+      unawaited(_reminders.sync(_game.progress));
       _refresh();
       return result;
     };
@@ -172,7 +228,17 @@ class _GameplayScreenState extends State<GameplayScreen>
       saves.onCampaignChanged = _refresh;
       if (_retention) {
         _syncKeys();
+        unawaited(
+          _reminders.load().then((_) {
+            if (mounted) {
+              _refresh();
+              return _reminders.sync(_game.progress);
+            }
+          }),
+        );
         _keyRefresh = Timer.periodic(const Duration(minutes: 1), (_) {
+          // Allow the OS to deliver inexact alarms while the app is backgrounded.
+          if (_suspended) return;
           final keys = _game.progress.vaultKeys;
           _syncKeys();
           if (keys != _game.progress.vaultKeys) {
@@ -212,6 +278,7 @@ class _GameplayScreenState extends State<GameplayScreen>
             _finishFailure();
             return;
           }
+          if (settled) unawaited(_reminders.sync(_game.progress));
           saves.checkpoint(data, settled: settled);
           if (settled && !_preparedAfterL1 && saves.progress.stars(1) > 0) {
             unawaited(_prepareAds());
@@ -327,6 +394,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     final saves = widget.saves!;
     if (state == AppLifecycleState.resumed) {
       _suspended = false;
+      if (_retention) _syncKeys();
       _game.resumeEngine();
       unawaited(saves.sync(refresh: true));
       unawaited(_recoverTransactions());
@@ -336,13 +404,16 @@ class _GameplayScreenState extends State<GameplayScreen>
       _suspended = true;
       _game.pauseEngine();
       _game.saveForSuspension();
+      unawaited(_reminders.sync(_game.progress));
       unawaited(saves.repository?.flush());
     }
   }
 
   @override
   void dispose() {
+    widget.monetization?.authoritative.removeListener(_walletChanged);
     _keyRefresh?.cancel();
+    _introTimer?.cancel();
     if (widget.saves != null) {
       WidgetsBinding.instance.removeObserver(this);
       widget.saves!.onCampaignChanged = null;
@@ -355,7 +426,12 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   void _start({DailyVault? daily, String? ticket}) {
-    if (!_game.isReady || !_settingsReady || _levels.isEmpty) return;
+    if (!_game.isReady ||
+        !_settingsReady ||
+        _levels.isEmpty ||
+        (_startingTransition && ticket == null)) {
+      return;
+    }
     _finishFailure();
     if (_retention) {
       _syncKeys();
@@ -364,6 +440,7 @@ class _GameplayScreenState extends State<GameplayScreen>
         return;
       }
     }
+    _verifiedCrown = null;
     _daily = daily;
     setState(() {
       _preparing = false;
@@ -392,12 +469,15 @@ class _GameplayScreenState extends State<GameplayScreen>
             daily == null &&
             _useShield &&
             level.isBoss &&
-            (level.levelId >= Booster.bossShield.unlock || heat == 3),
+            (level.levelId >= Booster.bossShield.unlock ||
+                (_heatShield && heat == 3)),
         useWildcard:
             _useWildcard &&
             daily == null &&
             level.levelId >= Booster.wildcard.unlock,
       );
+      _useWildcard = false;
+      _useShield = false;
     });
   }
 
@@ -414,16 +494,40 @@ class _GameplayScreenState extends State<GameplayScreen>
     final amount = await showDialog<int>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Refill Vault Keys'),
+        backgroundColor: cryptInk,
+        scrollable: true,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: cryptGold),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        icon: const Icon(Icons.key_rounded, color: cryptGold, size: 46),
+        title: const Text(
+          'Refill Vault Keys',
+          style: TextStyle(fontFamily: 'serif', color: cryptGold),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Wait for a key'),
+          ),
+        ],
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, 1),
+            Text(
+              'One key every 25 minutes · Wins never use keys.\n${_game.progress.coins} local coins',
+              textAlign: TextAlign.center,
+            ),
+            FilledButton(
+              onPressed: _game.progress.coins < 150
+                  ? null
+                  : () => Navigator.pop(context, 1),
               child: const Text('One Key · 150 local coins'),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(context, 5),
+              onPressed: _game.progress.coins < 500
+                  ? null
+                  : () => Navigator.pop(context, 5),
               child: const Text('Full refill · 500 local coins'),
             ),
             if (widget.monetization?.authoritative.value != null) ...[
@@ -440,20 +544,31 @@ class _GameplayScreenState extends State<GameplayScreen>
               TextButton(
                 onPressed: () => Navigator.pop(context, -1),
                 child: const Text('Watch ad for one Key'),
-              ),
+              )
+            else
+              const Text('Rewarded key · Ad unavailable'),
           ],
         ),
       ),
     );
     if (!mounted || amount == null) return;
+    _syncKeys();
+    if (_unlimited || _game.progress.vaultKeys > 0) return;
     if (amount == -1) {
       await _reward(RewardPlacement.vaultKey);
     } else if (amount >= 150) {
-      await widget.monetization?.action(
+      final feedback = await widget.monetization?.action(
         amount == 150 ? WalletAction.takeKey : WalletAction.takeFullKeys,
       );
+      _syncKeys();
+      if (mounted && feedback != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(feedback)));
+      }
       _refresh();
     } else if (_game.progress.refillLocalKeys(amount, DateTime.now())) {
+      unawaited(_reminders.sync(_game.progress));
       await widget.saves!.persist();
       _refresh();
     }
@@ -501,136 +616,50 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
   }
 
-  Future<void> _dailyControls() async {
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Daily Vault'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, 'challenge'),
-              child: const Text('Play Daily Challenge'),
-            ),
-            if (widget.monetization?.wallet != null) ...[
-              TextButton(
-                onPressed: () => Navigator.pop(context, 'login'),
-                child: const Text('Claim daily login reward'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, 'spin'),
-                child: const Text('Free daily spin'),
-              ),
-              if (widget.monetization?.supportsVerifiedAds == true)
-                TextButton(
-                  onPressed: () => Navigator.pop(context, 'adSpin'),
-                  child: const Text('Watch ad for an extra spin'),
-                ),
-              if (widget.monetization?.wallet is CompetitionGateway)
-                TextButton(
-                  onPressed: () => Navigator.pop(context, 'leaders'),
-                  child: const Text('QA leaderboards'),
-                ),
-            ],
-          ],
-        ),
+  Future<void> _dailyControls({bool map = false}) async {
+    final competitive = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            DailyVaultScreen(service: widget.monetization, assist: _assist),
       ),
     );
-    if (!mounted || choice == null) return;
-    if (choice == 'adSpin') {
-      await _reward(RewardPlacement.dailySpin);
-    } else if (choice == 'leaders') {
-      await _showLeaderboard();
-    } else if (choice == 'challenge') {
-      final gateway = widget.monetization?.wallet,
-          uid = widget.monetization?.uid;
-      final local = DailyVault(DateTime.now());
-      if (gateway is CompetitionGateway && uid != null && !_assist) {
-        try {
-          final ticket = await (gateway as CompetitionGateway).startDaily(uid);
-          if (mounted && widget.monetization?.uid == uid) {
-            _start(
-              daily: DailyVault(DateTime.parse('${ticket.date}T00:00:00Z')),
-              ticket: ticket.id,
-            );
-            return;
-          }
-        } on Exception {
-          // An offline daily run is practice.
-        }
-      }
-      if (mounted) _start(daily: local);
-    } else {
-      final result = await widget.monetization!.action(
-        choice == 'login' ? WalletAction.dailyLogin : WalletAction.freeSpin,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(result)));
-      }
+    if (!mounted || competitive == null) return;
+    if (map) Navigator.of(context).pop();
+    _syncKeys();
+    if (!_unlimited && _game.progress.vaultKeys == 0) {
+      await _refillKeys();
+      return;
     }
-  }
-
-  Future<void> _showLeaderboard() async {
-    final owner = widget.monetization?.uid,
-        gateway = widget.monetization?.wallet;
-    if (owner == null || gateway is! CompetitionGateway) return;
-    final category = await showDialog<LeaderboardCategory>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('QA leaderboard'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final pair in const {
-              LeaderboardCategory.weekly: 'Weekly',
-              LeaderboardCategory.allTime: 'All-Time',
-              LeaderboardCategory.friends: 'Friends',
-              LeaderboardCategory.cohort: 'My league',
-            }.entries)
-              TextButton(
-                onPressed: () => Navigator.pop(context, pair.key),
-                child: Text(pair.value),
+    final gateway = widget.monetization?.wallet, uid = widget.monetization?.uid;
+    if (competitive &&
+        gateway is CompetitionGateway &&
+        uid != null &&
+        !_assist) {
+      try {
+        _startingTransition = true;
+        final ticket = await (gateway as CompetitionGateway).startDaily(uid);
+        if (mounted && widget.monetization?.uid == uid) {
+          _start(
+            daily: DailyVault(DateTime.parse('${ticket.date}T00:00:00Z')),
+            ticket: ticket.id,
+          );
+        }
+      } on Exception {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Could not start competitive run. Refresh Daily Vault.',
               ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || category == null) return;
-    try {
-      final scores = await (gateway as CompetitionGateway).leaderboard(
-        owner,
-        category,
-      );
-      if (!mounted || owner != widget.monetization?.uid) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Verified QA scores'),
-          content: SizedBox(
-            width: 320,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                if (scores.isEmpty) const Text('No scores yet'),
-                for (final row in scores)
-                  ListTile(
-                    title: Text(row.player),
-                    trailing: Text(row.score.toString()),
-                  ),
-              ],
             ),
-          ),
-        ),
-      );
-    } on Exception {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('QA leaderboard unavailable')),
-        );
+          );
+        }
+      } finally {
+        _startingTransition = false;
       }
+    } else if (!competitive) {
+      _start(daily: DailyVault(DateTime.now()));
     }
   }
 
@@ -653,6 +682,13 @@ class _GameplayScreenState extends State<GameplayScreen>
         pending['id'] as String,
         (pending['taps'] as List).cast<int>(),
       );
+      if (widget.monetization?.uid != uid ||
+          !identical(saves.transactions['dailySubmission'], pending)) {
+        return;
+      }
+      if (mounted && _game.run?.runId == pending['id']) {
+        setState(() => _verifiedCrown = crown);
+      }
       saves.transactions.remove('dailySubmission');
       saves.transactions['dailyCrown'] = crown.date;
       await saves.persist();
@@ -663,8 +699,9 @@ class _GameplayScreenState extends State<GameplayScreen>
         );
       }
     } on WalletRequestException catch (error) {
-      if (error.status == 400) {
-        saves!.transactions.remove('dailySubmission');
+      if (error.status == 400 &&
+          identical(saves!.transactions['dailySubmission'], pending)) {
+        saves.transactions.remove('dailySubmission');
         await saves.persist();
       }
     } on Exception {
@@ -708,6 +745,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       MaterialPageRoute(
         builder: (_) => SagaMapScreen(
           onShop: _shop,
+          status: _retention ? _status(map: true) : null,
           progress: _game.progress,
           levels: _levels,
           onClaim: widget.saves == null
@@ -887,6 +925,39 @@ class _GameplayScreenState extends State<GameplayScreen>
                       unawaited(_saveQueue);
                     },
                   ),
+                  if (_retention &&
+                      _game.progress.current >= 3 &&
+                      _reminders.ready) ...[
+                    for (final key in [true, false])
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          key ? 'Vault Keys Full' : 'Daily streak reminder',
+                        ),
+                        subtitle: Text(
+                          key ? 'When your keys refill' : '19:00 local time',
+                        ),
+                        value: key ? _reminders.keys : _reminders.streak,
+                        onChanged: (value) async {
+                          final ok = await _reminders.change(
+                            _game.progress,
+                            key: key,
+                            value: value,
+                          );
+                          if (!context.mounted) return;
+                          updateDialog(() {});
+                          if (!ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Notifications unavailable. Check system permissions.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                  ],
                   if (_retention && !_preparing && _game.result == null)
                     TextButton(
                       onPressed: () {
@@ -960,159 +1031,177 @@ class _GameplayScreenState extends State<GameplayScreen>
 
     return Scaffold(
       backgroundColor: const Color(0xFF0D0912),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final side =
-                constraints.maxWidth >= 520 &&
-                constraints.maxWidth >= constraints.maxHeight * 1.35;
-            return Center(
-              child: AspectRatio(
-                key: GameplayScreen.stageKey,
-                aspectRatio: StageAspect.forSize(constraints.biggest).ratio,
-                child: ColoredBox(
-                  color: _game.stageTheme.ink,
-                  child: Flex(
-                    direction: side ? Axis.horizontal : Axis.vertical,
-                    children: [
-                      GameplayHud(
-                        side: side,
-                        game: _game,
-                        level: level,
-                        showRun: !_preparing,
-                        openSettings: _settingsReady ? _settings : null,
-                      ),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            if (!_preparing && run?.boss != null)
-                              BossHud(run: run!, theme: _game.stageTheme),
-                            Expanded(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  GameWidget<MFlipGame>(game: _game),
-                                  if (_preparing)
-                                    _panel(context, child: _preparePanel(level))
-                                  else if (result != null)
-                                    _panel(
-                                      context,
-                                      child: _resultPanel(result),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!_preparing && result == null)
-                        SizedBox(
-                          width: side ? 136 : null,
-                          child: Center(
-                            child: SingleChildScrollView(
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  side ? 4 : 12,
-                                  3,
-                                  side ? 4 : 12,
-                                  8,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final side =
+                    constraints.maxWidth >= 520 &&
+                    constraints.maxWidth >= constraints.maxHeight * 1.35;
+                return Center(
+                  child: AspectRatio(
+                    key: GameplayScreen.stageKey,
+                    aspectRatio: StageAspect.forSize(constraints.biggest).ratio,
+                    child: ColoredBox(
+                      color: _game.stageTheme.ink,
+                      child: Flex(
+                        direction: side ? Axis.horizontal : Axis.vertical,
+                        children: [
+                          GameplayHud(
+                            side: side,
+                            game: _game,
+                            level: level,
+                            showRun: !_preparing,
+                            openSettings: _settingsReady ? _settings : null,
+                          ),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                if (!_preparing && run?.boss != null)
+                                  BossHud(run: run!, theme: _game.stageTheme),
+                                Expanded(
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      GameWidget<MFlipGame>(game: _game),
+                                      if (_preparing)
+                                        _panel(
+                                          context,
+                                          child: _preparePanel(level),
+                                        )
+                                      else if (result != null)
+                                        _panel(
+                                          context,
+                                          child: _resultPanel(result),
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                                child: Wrap(
-                                  spacing: 10,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  alignment: WrapAlignment.center,
-                                  children: [
-                                    if (run?.assistMode ?? false)
-                                      const AssistBadge()
-                                    else
-                                      Text(
-                                        switch (phase) {
-                                          GamePhase.initialPeek =>
-                                            'Study the relics',
-                                          GamePhase.flashActive =>
-                                            'Flash preview',
-                                          GamePhase.awaitingFirstPick =>
-                                            run?.tutorialTarget == null
-                                                ? 'Choose a vault'
-                                                : 'Tap vault ${run!.tutorialTarget! + 1}',
-                                          GamePhase.awaitingSecondPick =>
-                                            run?.tutorialTarget == null
-                                                ? 'Find its twin'
-                                                : 'Tap its twin, vault ${run!.tutorialTarget! + 1}',
-                                          _ => ' ',
-                                        },
-                                        style: const TextStyle(
-                                          color: cryptQuiet,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    if (_retention &&
-                                        run != null &&
-                                        (run.level.levelId >=
-                                            Booster.magnet.unlock))
-                                      TextButton(
-                                        onPressed:
-                                            _daily == null && run.canMagnet
-                                            ? () => _useBooster(Booster.magnet)
-                                            : null,
-                                        child: const Text('Magnet'),
-                                      ),
-                                    if (_retention &&
-                                        run != null &&
-                                        (run.level.levelId >=
-                                                Booster.bossShield.unlock ||
-                                            run.freeShield))
-                                      TextButton(
-                                        onPressed: run.canShield
-                                            ? () => _useBooster(
-                                                Booster.bossShield,
-                                              )
-                                            : null,
-                                        child: const Text('Shield'),
-                                      ),
-                                    OutlinedButton.icon(
-                                      key: const ValueKey('flash-peek'),
-                                      onPressed: canFlash ? _game.flash : null,
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: const Color(
-                                          0xffacefdc,
-                                        ),
-                                        backgroundColor: canFlash
-                                            ? const Color(0xff183638)
-                                            : Colors.transparent,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 9,
-                                        ),
-                                        side: canFlash
-                                            ? const BorderSide(
-                                                color: Color(0xff64b7a3),
-                                              )
-                                            : null,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.bolt_rounded,
-                                        size: 18,
-                                      ),
-                                      label: Text(switch (_game.flashPrice) {
-                                        null => 'Flash Peek',
-                                        0 => 'Flash Peek · Free',
-                                        final price => 'Flash Peek · $price',
-                                      }),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              ],
                             ),
                           ),
-                        ),
-                    ],
+                          if (!_preparing && result == null)
+                            SizedBox(
+                              width: side ? 136 : null,
+                              child: Center(
+                                child: SingleChildScrollView(
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      side ? 4 : 12,
+                                      3,
+                                      side ? 4 : 12,
+                                      8,
+                                    ),
+                                    child: Wrap(
+                                      spacing: 10,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      alignment: WrapAlignment.center,
+                                      children: [
+                                        if (run?.assistMode ?? false)
+                                          const AssistBadge()
+                                        else
+                                          Text(
+                                            switch (phase) {
+                                              GamePhase.initialPeek =>
+                                                'Study the relics',
+                                              GamePhase.flashActive =>
+                                                'Flash preview',
+                                              GamePhase.awaitingFirstPick =>
+                                                run?.tutorialTarget == null
+                                                    ? 'Choose a vault'
+                                                    : 'Tap vault ${run!.tutorialTarget! + 1}',
+                                              GamePhase.awaitingSecondPick =>
+                                                run?.tutorialTarget == null
+                                                    ? 'Find its twin'
+                                                    : 'Tap its twin, vault ${run!.tutorialTarget! + 1}',
+                                              _ => ' ',
+                                            },
+                                            style: const TextStyle(
+                                              color: cryptQuiet,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        if (_retention && run != null) ...[
+                                          if (_daily != null)
+                                            Text(
+                                              widget.saves?.transactions['dailyTicket'] ==
+                                                      run.runId
+                                                  ? 'Competitive · QA'
+                                                  : 'Practice · Unranked',
+                                              style: const TextStyle(
+                                                color: cryptGold,
+                                              ),
+                                            )
+                                          else if (!run.tutorial)
+                                            BoosterBar(
+                                              _game,
+                                              (b) => b == Booster.flash
+                                                  ? _game.flash()
+                                                  : _useBooster(b),
+                                              side: side,
+                                            ),
+                                        ] else
+                                          OutlinedButton.icon(
+                                            key: const ValueKey('flash-peek'),
+                                            onPressed: canFlash
+                                                ? _game.flash
+                                                : null,
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: const Color(
+                                                0xffacefdc,
+                                              ),
+                                              backgroundColor: canFlash
+                                                  ? const Color(0xff183638)
+                                                  : Colors.transparent,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 9,
+                                                  ),
+                                              side: canFlash
+                                                  ? const BorderSide(
+                                                      color: Color(0xff64b7a3),
+                                                    )
+                                                  : null,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.bolt_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              switch (_game.flashPrice) {
+                                                null => 'Flash Peek',
+                                                0 => 'Flash Peek · Free',
+                                                final price =>
+                                                  'Flash Peek · $price',
+                                              },
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                );
+              },
+            ),
+          ),
+          if (_intro)
+            const Positioned.fill(
+              child: ColoredBox(
+                color: cryptInk,
+                child: Center(child: _Intro()),
               ),
-            );
-          },
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -1172,6 +1261,11 @@ class _GameplayScreenState extends State<GameplayScreen>
     _ => 'Match every relic pair',
   };
 
+  String _cost(Booster b) {
+    final owned = _game.progress.boosterCount(b);
+    return owned > 0 ? '$owned owned' : '${b.coins} local coins';
+  }
+
   Widget _preparePanel(int level) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -1217,6 +1311,11 @@ class _GameplayScreenState extends State<GameplayScreen>
         ),
       ),
       if (_assist) const AssistBadge(),
+      if (_assist && _retention && _game.progress.winStreakCount > 0)
+        const Text(
+          'Heat bonuses are inactive in Assist Mode.',
+          textAlign: TextAlign.center,
+        ),
       if (_restoreInvalid)
         const Text(
           'The suspended run could not be restored. Campaign progress is available.',
@@ -1231,27 +1330,24 @@ class _GameplayScreenState extends State<GameplayScreen>
               : const SizedBox.shrink(),
         ),
       if (_retention) ...[
-        Text(
-          _unlimited
-              ? 'Unlimited Keys · Vault Heat ${_game.progress.winStreakCount}'
-              : 'Vault Keys ${_game.progress.vaultKeys}/${_game.progress.keyCapacity} · Vault Heat ${_game.progress.winStreakCount}',
-        ),
+        _status(),
         if (level >= Booster.wildcard.unlock)
           CheckboxListTile(
-            title: const Text('Use Wildcard on this attempt'),
+            title: Text('Wildcard · ${_cost(Booster.wildcard)}'),
             value: _useWildcard,
             onChanged: (value) => setState(() => _useWildcard = value ?? false),
           ),
         if (_levels.isNotEmpty &&
             _levels[_levelIndex].isBoss &&
-            (level >= Booster.bossShield.unlock ||
-                _game.progress.winStreakCount == 3))
+            (level >= Booster.bossShield.unlock || _heatShield))
           CheckboxListTile(
-            title: const Text('Use Boss Shield at start'),
+            title: Text(
+              'Boss Shield · ${_heatShield ? 'Free' : _cost(Booster.bossShield)}',
+            ),
             value: _useShield,
             onChanged: (value) => setState(() => _useShield = value ?? false),
           ),
-        TextButton(onPressed: _dailyControls, child: const Text('Daily Vault')),
+
         if (widget.monetization?.authoritative.value != null && level >= 3)
           TextButton(
             onPressed: _transferBooster,
@@ -1338,6 +1434,12 @@ class _GameplayScreenState extends State<GameplayScreen>
                 : 'No moves remaining',
             style: const TextStyle(color: cryptQuiet),
           ),
+        if (!won && _retention && _daily == null)
+          const Text(
+            'A loss resets Vault Heat. Continuing keeps this attempt, but does not restore Heat.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: cryptGold, fontSize: 12),
+          ),
         if (won && _game.run?.level.levelId == 10 && _game.cobaltUnlocked)
           const Text(
             'Cobalt Catacombs unlocked',
@@ -1353,7 +1455,9 @@ class _GameplayScreenState extends State<GameplayScreen>
           ),
         const SizedBox(height: 5),
         Text(
-          '${result.total} points',
+          _competitive && won
+              ? 'Local · ${result.total} points'
+              : '${result.total} points',
           style: const TextStyle(
             color: cryptGold,
             fontSize: 28,
@@ -1373,7 +1477,16 @@ class _GameplayScreenState extends State<GameplayScreen>
             ],
           ],
         ),
-        if (won)
+        if (won && _daily != null)
+          Text(
+            !_competitive
+                ? 'Practice · No ranking or rewards'
+                : _verifiedCrown == null
+                ? 'Check Daily Vault for Crown verification'
+                : 'Verified · ${_verifiedCrown!.score} points · +${_verifiedCrown!.coins} coins',
+            textAlign: TextAlign.center,
+          ),
+        if (won && _daily == null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Chip(
@@ -1433,11 +1546,11 @@ class _GameplayScreenState extends State<GameplayScreen>
                 _game.run!.level.levelId >= Booster.extraMoves.unlock)
               TextButton(
                 onPressed: () => _useBooster(Booster.extraMoves),
-                child: const Text('Extra Moves'),
+                child: Text('Extra Moves · ${_cost(Booster.extraMoves)}'),
               ),
             OutlinedButton(
               onPressed: _rewardBusy ? null : () => _start(daily: _daily),
-              child: const Text('Retry'),
+              child: Text(_daily == null ? 'Retry' : 'Retry as practice'),
             ),
             if (_levels.length > 1) _mapButton,
             _shopButton,
@@ -1456,4 +1569,42 @@ class _GameplayScreenState extends State<GameplayScreen>
       ],
     );
   }
+}
+
+class _Intro extends StatelessWidget {
+  const _Intro();
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: .75, end: 1),
+    duration: const Duration(milliseconds: 900),
+    curve: Curves.easeOutBack,
+    builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+    child: const Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.flare_rounded, color: cryptGold, size: 66),
+        Text.rich(
+          TextSpan(
+            text: 'm',
+            style: TextStyle(
+              color: Color(0xff74ead5),
+              fontFamily: 'serif',
+              fontWeight: FontWeight.bold,
+              fontSize: 62,
+            ),
+            children: [
+              TextSpan(
+                text: 'Flip',
+                style: TextStyle(color: cryptGold),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          '◆   S U N L I T   C R Y P T   ◆',
+          style: TextStyle(color: cryptQuiet, fontSize: 12),
+        ),
+      ],
+    ),
+  );
 }

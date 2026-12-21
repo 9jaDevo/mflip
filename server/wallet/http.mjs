@@ -98,9 +98,10 @@ const server = createServer(async (req, res) => {
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
-    if (['/daily-start', '/daily-submit', '/leaderboard'].includes(path)) {
+    if (['/retention-status', '/daily-start', '/daily-submit', '/leaderboard'].includes(path)) {
       if (!local || env.MFLIP_ENABLE_RETENTION_QA !== 'true') throw new SettlementError(404, 'route unavailable');
-      const result = path === '/daily-start' ? await competition.begin(uid)
+      const result = path === '/retention-status' ? await competition.status(uid)
+        : path === '/daily-start' ? await competition.begin(uid)
         : path === '/daily-submit' ? await competition.submit(uid, data)
         : { players: await competition.scores(uid, data.category) };
       return reply(res, 200, result);

@@ -327,6 +327,7 @@ final class GameStateMachine {
   int _heat = 0, _shield = 0;
   Duration _freeze = Duration.zero;
   bool _freeShield = false;
+  bool get shieldActive => _shield > 0 || _freeze > Duration.zero;
   bool get freeShield => _freeShield;
   bool get canShield =>
       boss != null &&

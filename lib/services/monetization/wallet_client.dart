@@ -46,8 +46,45 @@ abstract interface class CompetitionGateway {
   Future<List<Standing>> leaderboard(String uid, LeaderboardCategory category);
 }
 
+final class RetentionStatus {
+  RetentionStatus(Json json)
+    : date = DateTime.parse('${json['date']}T00:00:00Z'),
+      claimed = json['claimed'] as bool,
+      day = json['streak'] as int,
+      player = json['player'] as String,
+      tier = json['tier'] as String?,
+      crown = json['crown'] as int?,
+      free = _prize(json['free']),
+      extra = _prize(json['extra']);
+  // Zero denotes a historical claim for which no prize was recorded.
+  static int? _prize(Object? value) {
+    if (value == null) return null;
+    final reward = readObject(value);
+    return reward['booster'] == 'flash' ? -1 : reward['coins'] as int? ?? 0;
+  }
+
+  final DateTime date;
+  final String player;
+  final String? tier;
+  final bool claimed;
+  final int day;
+  final int? free, extra, crown;
+}
+
+abstract interface class RetentionGateway {
+  Future<RetentionStatus> status(String uid);
+}
+
 final class FirebaseWalletClient
-    implements WalletGateway, ReceiptLookup, CompetitionGateway {
+    implements
+        WalletGateway,
+        ReceiptLookup,
+        CompetitionGateway,
+        RetentionGateway {
+  @override
+  Future<RetentionStatus> status(String uid) async =>
+      RetentionStatus(await _request(uid, '/retention-status', {}));
+
   @override
   Future<DailyTicket> startDaily(String uid) async {
     final j = await _request(uid, '/daily-start', {});

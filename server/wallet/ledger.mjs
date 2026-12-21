@@ -234,7 +234,7 @@ export class Ledger {
           tx.set(periodKey, { coins: period.coins + 100 });
           result = { coins: 100 };
         }
-        tx.set(dayKey, { claimed: true });
+        tx.set(dayKey, { claimed: true, result });
       }
       tx.set(operation, { action, result });
       this.writeWallet(tx, uid, wallet);
@@ -302,7 +302,7 @@ export class Ledger {
         case 'spin': reward = giveSpin(wallet, roll); break;
       }
       tx.set(grantKey, { id });
-      tx.set(quota, { count: count + 1 });
+      tx.set(quota, { count: count + 1, reward });
       tx.set(nonce, { ...challenge, reward });
       this.writeWallet(tx, uid, wallet);
       return { reward };

@@ -262,3 +262,21 @@ test('Dart daily replays settle all three variants and fill weekly cohorts of 30
     assert.equal((await service.scores('player0','weekly')).length,count);
   }
 });
+
+test('retention view reflects only this player’s settled prizes on the server UTC day', async () => {
+  let now = start;
+  const store = new MemoryTransactions();
+  const ledger = new Ledger(store, { clock: () => now, roll: () => 90 });
+  const competition = new Competition(store, ledger, () => now);
+  await ledger.action('one','dailyLogin',op(1));
+  await ledger.action('one','freeSpin',op(2));
+  const status = await competition.status('one');
+  assert.equal(status.claimed,true);
+  assert.deepEqual(status.free,{booster:'flash'});
+  assert.equal(status.extra,null);
+  assert.equal((await competition.status('two')).free,null);
+  now += day;
+  assert.equal((await competition.status('one')).streak,2);
+  assert.equal((await competition.status('one')).claimed,false);
+  assert.equal((await competition.status('one')).free,null);
+});
