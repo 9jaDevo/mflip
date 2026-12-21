@@ -4,8 +4,8 @@ A 2.5D mystery-box and vault matching puzzle game, built with **Flutter + Flame 
 
 Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026 (Event Mini Game category).
 
-> **Status: Phase 2, core matching engine.** The Pure Dart engine implements seeded
-> boards and matching. The app still boots into the Phase 1 placeholder 3x2 grid.
+> **Status: Phase 3A, playable Sunlit Crypt.** Play Levels 1–5 with the Pure Dart
+> engine and procedural Flame vault art. Level 5 uses standard matching.
 
 ## Architecture
 
@@ -26,6 +26,21 @@ The engine returns ordered events from commands. Pass each event's animation
 cue back to its matching completion method. Supply gameplay elapsed time with
 `advanceTime`; the timer starts after the initial peek and includes flip,
 mismatch hold, and Flash time. Assist Mode disables the timer.
+
+The vault renderer looks for `assets/rive/vault_box.riv` with artboard
+`VaultBox`, state machine `VaultState`, and a default view-model instance.
+The instance needs three Number properties:
+
+| Property | Values |
+| --- | --- |
+| `visualState` | `0` closed, `1` anticipation, `2` opening, `3` revealed, `4` matched, `5` mismatch, `6` Flash |
+| `relicIndex` | Zero-based [RelicType](lib/engine/models/relic_type.dart) index |
+| `modifierIndex` | Zero-based [SlotModifier](lib/engine/models/vault_slot.dart) index |
+
+Author the opening for 180 ms and the mismatch reveal, shake, and close for
+550 ms. Flash remains active for two seconds on the hidden vaults. Flame owns
+the completion timing and reconciles the Rive or procedural visual state with
+the engine snapshots. The custom Rive file is currently pending.
 
 ```
 lib/
@@ -62,7 +77,17 @@ flutter run
 ## Layouts
 
 The gameplay stage letterboxes to **9:16** in portrait and **16:9** in landscape or widescreen,
-centered in the safe area.
+centered in the safe area. Sufficiently wide layouts place the HUD beside the board.
+
+## Release hardening
+
+- [ ] Sustain 60 FPS during active gameplay on representative Android devices.
+  Phase 3A averaged 55.6 FPS during flips, matches and combo effects on the
+  Samsung SM-A127F in Level 1 Assist Mode.
+- [ ] Measure larger boards on physical devices during full-board peeks,
+  Flash Peek, vault flips and combo effects.
+- [ ] Optionally author final custom Rive artwork and verify it against the
+  vault state-machine contract above.
 
 ## License
 

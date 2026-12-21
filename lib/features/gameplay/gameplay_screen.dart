@@ -1,61 +1,507 @@
+import 'dart:async';
+
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../data/local/feedback_preferences.dart';
+import '../../engine/fsm/game_state_machine.dart';
+import '../../engine/models/game_events.dart';
+import '../../engine/models/level_config.dart';
 import '../../game/mflip_game.dart';
-import '../../game/mflip_palette.dart';
+import 'gameplay_hud.dart';
 
-/// Design aspect ratios the gameplay stage is letterboxed to.
 enum StageAspect {
-  /// Phones held upright.
   portrait(9 / 16),
-
-  /// Landscape phones, tablets, Google Play Games on PC, future web.
   widescreen(16 / 9);
 
   const StageAspect(this.ratio);
-
-  /// Width divided by height.
   final double ratio;
 
-  /// Picks the stage for the available space: landscape (or square) space
-  /// gets 16:9; portrait space gets 9:16.
   static StageAspect forSize(Size size) =>
       size.width >= size.height ? widescreen : portrait;
 }
 
-/// Hosts the Flame [MFlipGame] inside a responsive, letterboxed stage.
-///
-/// The stage is the largest centered 9:16 (portrait) or 16:9 (widescreen)
-/// box that fits inside the safe area. The rest is filled with the letterbox
-/// color. Switching orientation changes only the stage ratio: the widget
-/// tree keeps its shape, so the same game instance survives and just
-/// receives `onGameResize`.
-class GameplayScreen extends StatelessWidget {
+class GameplayScreen extends StatefulWidget {
   const GameplayScreen({super.key});
 
-  /// Key of the [AspectRatio] that frames the game (for tests and tooling).
   static const Key stageKey = ValueKey<String>('gameplay-stage');
 
   @override
+  State<GameplayScreen> createState() => _GameplayScreenState();
+}
+
+class _GameplayScreenState extends State<GameplayScreen> {
+  static const _levelAsset = 'assets/levels/levels_1_to_5.json';
+  final _game = MFlipGame();
+  final _prefs = FeedbackPreferences();
+  List<LevelConfig> _levels = const [];
+  int _levelIndex = 0;
+  bool _preparing = true;
+  bool _assist = false;
+  bool _muted = false;
+  bool _haptics = true;
+  bool _settingsReady = false;
+  bool _loadFailed = false;
+  bool _refreshQueued = false;
+  Future<void> _saveQueue = Future.value();
+
+  @override
+  void initState() {
+    super.initState();
+    _game.onChanged = _refresh;
+    unawaited(_loadLevels());
+    unawaited(_loadPreferences());
+  }
+
+  Future<void> _loadPreferences() async {
+    final settings = await _prefs.load();
+    if (!mounted) return;
+    setState(() {
+      _muted = settings.muted;
+      _haptics = settings.haptics;
+      _game.sound.setMuted(_muted);
+      _game.haptics.enabled = _haptics;
+      _settingsReady = true;
+    });
+  }
+
+  Future<void> _loadLevels() async {
+    try {
+      final levels = LevelConfig.decodeList(
+        await rootBundle.loadString(_levelAsset),
+      );
+      if (levels.isEmpty) throw const FormatException('Empty level list');
+      if (!mounted) return;
+      setState(() {
+        _levels = levels;
+        _loadFailed = false;
+      });
+    } on Object {
+      if (mounted) setState(() => _loadFailed = true);
+    }
+  }
+
+  void _refresh() {
+    if (_refreshQueued || !mounted) return;
+    _refreshQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshQueued = false;
+      if (mounted) setState(() {});
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _game.onChanged = null;
+    super.dispose();
+  }
+
+  void _start() {
+    if (!_game.isReady || !_settingsReady || _levels.isEmpty) return;
+    setState(() {
+      _preparing = false;
+      _game.startRun(_levels[_levelIndex], assist: _assist);
+    });
+  }
+
+  void _next() {
+    if (_levelIndex + 1 >= _levels.length) return;
+    setState(() {
+      _levelIndex++;
+      _preparing = true;
+    });
+  }
+
+  void _settings() {
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, updateDialog) => AlertDialog(
+            backgroundColor: const Color(0xFF352330),
+            title: const Text('Feedback settings'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Mute sound'),
+                  value: _muted,
+                  onChanged: (value) {
+                    updateDialog(() => _muted = value);
+                    _game.sound.setMuted(value);
+                    _saveQueue = _saveQueue.then((_) => _prefs.setMuted(value));
+                    unawaited(_saveQueue);
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Haptics'),
+                  value: _haptics,
+                  onChanged: (value) {
+                    updateDialog(() => _haptics = value);
+                    _game.haptics.enabled = value;
+                    _saveQueue = _saveQueue.then(
+                      (_) => _prefs.setHaptics(value),
+                    );
+                    unawaited(_saveQueue);
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final level = _levels.isEmpty ? 1 : _levels[_levelIndex].levelId;
+    final run = _game.run;
+    final result = _preparing ? null : _game.result;
+    final phase = run?.phase;
+    final canFlash =
+        !_preparing && result == null && run?.isInputLocked == false;
+
     return Scaffold(
-      backgroundColor: MFlipPalette.letterbox,
+      backgroundColor: const Color(0xFF0D0912),
       body: SafeArea(
         child: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final aspect = StageAspect.forSize(constraints.biggest);
+          builder: (context, constraints) {
+            final side =
+                constraints.maxWidth >= 520 &&
+                constraints.maxWidth >= constraints.maxHeight * 1.35;
             return Center(
               child: AspectRatio(
-                key: stageKey,
-                aspectRatio: aspect.ratio,
-                child: const GameWidget<MFlipGame>.controlled(
-                  gameFactory: MFlipGame.new,
+                key: GameplayScreen.stageKey,
+                aspectRatio: StageAspect.forSize(constraints.biggest).ratio,
+                child: ColoredBox(
+                  color: cryptInk,
+                  child: Flex(
+                    direction: side ? Axis.horizontal : Axis.vertical,
+                    children: [
+                      GameplayHud(
+                        side: side,
+                        game: _game,
+                        level: level,
+                        showRun: !_preparing,
+                        openSettings: _settingsReady ? _settings : null,
+                      ),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            GameWidget<MFlipGame>(game: _game),
+                            if (_preparing)
+                              _panel(context, child: _preparePanel(level))
+                            else if (result != null)
+                              _panel(context, child: _resultPanel(result)),
+                          ],
+                        ),
+                      ),
+                      if (!_preparing && result == null)
+                        SizedBox(
+                          width: side ? 136 : null,
+                          child: Center(
+                            child: SingleChildScrollView(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  side ? 4 : 12,
+                                  3,
+                                  side ? 4 : 12,
+                                  8,
+                                ),
+                                child: Wrap(
+                                  spacing: 10,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    if (run?.assistMode ?? false)
+                                      const AssistBadge()
+                                    else
+                                      Text(
+                                        switch (phase) {
+                                          GamePhase.initialPeek =>
+                                            'Study the relics',
+                                          GamePhase.flashActive =>
+                                            'Flash preview',
+                                          GamePhase.awaitingFirstPick =>
+                                            'Choose a vault',
+                                          GamePhase.awaitingSecondPick =>
+                                            'Find its twin',
+                                          _ => ' ',
+                                        },
+                                        style: const TextStyle(
+                                          color: cryptQuiet,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    OutlinedButton.icon(
+                                      key: const ValueKey('flash-peek'),
+                                      onPressed: canFlash ? _game.flash : null,
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: const Color(
+                                          0xffacefdc,
+                                        ),
+                                        backgroundColor: canFlash
+                                            ? const Color(0xff183638)
+                                            : Colors.transparent,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                        ),
+                                        side: canFlash
+                                            ? const BorderSide(
+                                                color: Color(0xff64b7a3),
+                                              )
+                                            : null,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.bolt_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Flash Peek'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _panel(BuildContext context, {required Widget child}) =>
+      Positioned.fill(
+        child: ColoredBox(
+          color: const Color(0x70140819),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 408),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(14),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 15,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: const Color(0xFF926042)),
+                    borderRadius: BorderRadius.circular(20),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF422833), Color(0xFF241827)],
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x900C0710),
+                        blurRadius: 22,
+                        offset: Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _preparePanel(int level) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(Icons.wb_sunny_outlined, color: cryptGold, size: 29),
+      const SizedBox(height: 5),
+      const Text(
+        'Sunlit Crypt',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontFamily: 'serif',
+          fontSize: 32,
+          height: 1,
+          color: cryptText,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        level == 5
+            ? 'Level 5 · Vault Mimic I'
+            : 'Level $level · Match every relic pair',
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: cryptQuiet, fontSize: 12),
+      ),
+      const SizedBox(height: 8),
+      SwitchListTile(
+        key: const ValueKey('assist-toggle'),
+        value: _assist,
+        onChanged: (value) => setState(() => _assist = value),
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Assist Mode', style: TextStyle(color: cryptText)),
+        subtitle: const Text(
+          'Longer peek, extra moves, no timer',
+          style: TextStyle(color: cryptQuiet, fontSize: 11),
+        ),
+      ),
+      if (_assist) const AssistBadge(),
+      const SizedBox(height: 8),
+      if (_loadFailed)
+        OutlinedButton(
+          onPressed: _loadLevels,
+          child: const Text('Reload levels'),
+        )
+      else
+        FilledButton(
+          key: const ValueKey('start-run'),
+          onPressed: _game.isReady && _settingsReady && _levels.isNotEmpty
+              ? _start
+              : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: cryptGold,
+            foregroundColor: cryptInk,
+          ),
+          child: const Text('Enter the crypt'),
+        ),
+    ],
+  );
+
+  Widget _resultPanel(RunResult result) {
+    final won = result.loss == null;
+    final more = _levelIndex + 1 < _levels.length;
+    return Column(
+      key: const ValueKey('level-result'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (won)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < 3; i++)
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: i < result.stars ? 0.0 : 1.0, end: 1.0),
+                  duration: const Duration(milliseconds: 450),
+                  curve: Interval(
+                    i * .2,
+                    .6 + i * .2,
+                    curve: Curves.easeOutBack,
+                  ),
+                  builder: (context, scale, child) =>
+                      Transform.scale(scale: scale, child: child),
+                  child: Icon(
+                    i < result.stars
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    color: i < result.stars
+                        ? const Color(0xffffd465)
+                        : cryptQuiet,
+                    size: i == 1 ? 53 : 42,
+                  ),
+                ),
+            ],
+          )
+        else
+          const Icon(Icons.lock_outline, color: cryptGold),
+        Text(
+          won ? 'Vault cleared' : 'The vault is sealed',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: cryptText,
+            fontFamily: 'serif',
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (!won)
+          Text(
+            result.loss == LossReason.timeExpired
+                ? 'Time ran out'
+                : 'No moves remaining',
+            style: const TextStyle(color: cryptQuiet),
+          ),
+        if (won && !more)
+          const Text(
+            'Sunlit Crypt complete',
+            style: TextStyle(color: cryptQuiet),
+          ),
+        const SizedBox(height: 5),
+        Text(
+          '${result.total} points',
+          style: const TextStyle(
+            color: cryptGold,
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 9,
+          runSpacing: 2,
+          children: [
+            Text('Pairs ${result.pairPoints}'),
+            if (won) ...[
+              Text('Moves +${result.moveBonus}'),
+              if (_game.run?.assistMode != true)
+                Text('Time +${result.timeBonus}'),
+            ],
+          ],
+        ),
+        if (won)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Chip(
+              side: BorderSide.none,
+              backgroundColor: const Color(0xff542f21),
+              avatar: const Icon(
+                Icons.monetization_on_rounded,
+                color: cryptGold,
+                size: 20,
+              ),
+              label: Text(
+                'Coins +${result.coins}',
+                style: const TextStyle(
+                  color: cryptGold,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            OutlinedButton(onPressed: _start, child: const Text('Retry')),
+            if (won && more)
+              FilledButton(onPressed: _next, child: const Text('Next Level')),
+            if (!won)
+              TextButton(
+                onPressed: () => setState(() => _preparing = true),
+                child: const Text('Run options'),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

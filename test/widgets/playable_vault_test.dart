@@ -1,0 +1,303 @@
+import 'package:flame/game.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mflip/engine/fsm/game_state_machine.dart';
+import 'package:mflip/engine/models/level_config.dart';
+import 'package:mflip/engine/models/vault_slot.dart';
+import 'package:mflip/features/gameplay/gameplay_screen.dart';
+import 'package:mflip/game/components/vault_box_component.dart';
+import 'package:mflip/game/mflip_game.dart';
+
+Finder get _boardWidget => find.byType(GameWidget<MFlipGame>);
+Finder get _enter => find.byKey(const ValueKey('start-run'));
+
+Future<MFlipGame> _open(WidgetTester tester) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(390, 844);
+  addTearDown(tester.view.reset);
+  rootBundle.clear();
+  await tester.runAsync(() async {
+    await tester.pumpWidget(const MaterialApp(home: GameplayScreen()));
+  });
+  for (var attempt = 0; attempt < 35; attempt++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    final button = tester.widget<FilledButton>(_enter);
+    if (button.onPressed != null) break;
+  }
+  expect(tester.widget<FilledButton>(_enter).onPressed, isNotNull);
+  final game = tester.widget<GameWidget<MFlipGame>>(_boardWidget).game!;
+  game.sound.setMuted(true);
+  game.haptics.enabled = false;
+  game.pauseEngine();
+  return game;
+}
+
+Future<void> _start(
+  WidgetTester tester,
+  MFlipGame game, {
+  bool assist = false,
+}) async {
+  if (assist) await tester.tap(find.byKey(const ValueKey('assist-toggle')));
+  await _flushUi(tester);
+  await tester.tap(_enter);
+  await _flushUi(tester);
+  game.update(.001); // Flush mounts before sending pointer input.
+  await _flushUi(tester);
+}
+
+Offset _center(WidgetTester tester, VaultBoxComponent vault) {
+  final view = tester.getRect(_boardWidget);
+  return view.center +
+      Offset(
+        vault.position.x + vault.size.x / 2,
+        vault.position.y + vault.size.y / 2,
+      );
+}
+
+int _mate(MFlipGame game, int id) => game.run!.board.slots
+    .firstWhere(
+      (slot) =>
+          slot.slotId != id &&
+          slot.relicId == game.run!.board.slots[id].relicId,
+    )
+    .slotId;
+
+void _clear(MFlipGame game) {
+  for (
+    var pair = 0;
+    pair < game.run!.board.totalPairs && game.result == null;
+    pair++
+  ) {
+    final a = game.run!.board.slots
+        .firstWhere((slot) => slot.state == SlotState.faceDown)
+        .slotId;
+    game.pick(a);
+    game.update(.18);
+    game.pick(_mate(game, a));
+    game.update(.18);
+  }
+  expect(game.result, isNotNull);
+}
+
+void main() {
+  testWidgets('side HUD leaves the board clear and ranked rewards show time', (
+    tester,
+  ) async {
+    final game = await _open(tester);
+    await _start(tester, game);
+    expect(
+      tester.getBottomLeft(find.text('MOVES')).dy,
+      lessThan(tester.getTopLeft(_boardWidget).dy),
+    );
+    tester.view.physicalSize = const Size(844, 390);
+    await _flushUi(tester);
+    expect(
+      tester.getTopRight(find.text('MOVES')).dx,
+      lessThan(tester.getTopLeft(_boardWidget).dx),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('flash-peek'))).dx,
+      greaterThan(tester.getTopRight(_boardWidget).dx),
+    );
+    game.update(3);
+    _clear(game);
+    await _flushUi(tester);
+    expect(find.textContaining('Time +'), findsOneWidget);
+    expect(find.byIcon(Icons.star_rounded), findsNWidgets(3));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('touches cannot carry over from a locked animation', (
+    tester,
+  ) async {
+    final game = await _open(tester);
+    await _start(tester, game);
+    final first = _center(tester, game.vaults[0]);
+    final second = _center(tester, game.vaults[1]);
+    final duringPeek = await tester.startGesture(first);
+    await tester.pump(const Duration(milliseconds: 60));
+    game.update(3);
+    await duringPeek.up();
+    expect(game.run!.phase, GamePhase.awaitingFirstPick);
+
+    final held = await tester.startGesture(second);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(first);
+    game.update(.18);
+    await held.up();
+    expect(game.run!.phase, GamePhase.awaitingSecondPick);
+    expect(game.run!.movesRemaining, 10);
+    await tester.pump(const Duration(milliseconds: 80));
+  });
+
+  testWidgets('real pointer taps drive engine cues and update pair/move HUD', (
+    tester,
+  ) async {
+    final game = await _open(tester);
+    await _start(tester, game);
+    final board = game.run!.board;
+    expect(
+      game.vaults.every((vault) => vault.visual == VaultVisual.flash),
+      isTrue,
+    );
+    await tester.tapAt(_center(tester, game.vaults.first));
+    expect(game.run!.board, same(board));
+    game.update(3);
+    await _flushUi(tester);
+    expect(game.run!.phase, GamePhase.awaitingFirstPick);
+    await tester.tapAt(_center(tester, game.vaults.first));
+    expect(game.run!.phase, GamePhase.animatingFlip1);
+    expect(game.vaults.first.visual, VaultVisual.opening);
+    final one = game.run!.board;
+    for (var i = 0; i < 50; i++) {
+      game.pick(i % game.vaults.length);
+    }
+    expect(game.run!.board, same(one));
+    game.update(.179);
+    expect(game.run!.phase, GamePhase.animatingFlip1);
+    game.update(.001);
+    expect(game.run!.phase, GamePhase.awaitingSecondPick);
+    await tester.tapAt(_center(tester, game.vaults[_mate(game, 0)]));
+    game.update(.18);
+    await _flushUi(tester);
+    expect(game.vaults.first.visual, VaultVisual.matched);
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('9'), findsOneWidget);
+    game.update(45);
+    await _flushUi(tester);
+    expect(find.text('The vault is sealed'), findsOneWidget);
+    expect(find.text('Time ran out'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 80));
+  });
+
+  testWidgets(
+    'mismatch waits for presentation and Flash reconciles after rotation',
+    (tester) async {
+      final game = await _open(tester);
+      await _start(tester, game);
+      game.update(3);
+      game.pick(0);
+      game.update(.18);
+      final wrong = game.run!.board.slots
+          .firstWhere(
+            (slot) => slot.relicId != game.run!.board.slots.first.relicId,
+          )
+          .slotId;
+      game.pick(wrong);
+      game.update(.18);
+      expect(game.run!.phase, GamePhase.resolvingPair);
+      expect(game.vaults[wrong].visual, VaultVisual.mismatch);
+      game.update(.549);
+      expect(game.run!.phase, GamePhase.resolvingPair);
+      game.update(.001);
+      expect(game.vaults[wrong].visual, VaultVisual.closed);
+
+      game.pick(0);
+      game.update(.18);
+      await _flushUi(tester);
+      final snapshot = game.run!.board;
+      await tester.tap(find.byKey(const ValueKey('flash-peek')));
+      expect(game.run!.phase, GamePhase.flashActive);
+      expect(game.vaults[wrong].visual, VaultVisual.flash);
+      tester.view.physicalSize = const Size(844, 390);
+      await _flushUi(tester);
+      expect(
+        tester.widget<GameWidget<MFlipGame>>(_boardWidget).game,
+        same(game),
+      );
+      expect(game.run!.board, same(snapshot));
+      game.update(2);
+      await _flushUi(tester);
+      expect(game.run!.phase, GamePhase.awaitingSecondPick);
+      expect(game.run!.board, same(snapshot));
+      expect(game.vaults[wrong].visual, VaultVisual.closed);
+      expect(game.vaults.first.visual, VaultVisual.revealed);
+      expect(
+        game.vaults.map((vault) => vault.snapshot),
+        orderedEquals(snapshot.slots),
+      );
+    },
+  );
+
+  testWidgets('Assist, win summary, Retry, Next Level and disposal', (
+    tester,
+  ) async {
+    final game = await _open(tester);
+    await _start(tester, game, assist: true);
+    expect(find.text('UNRANKED — ASSIST'), findsOneWidget);
+    expect(find.text('TIME'), findsNothing);
+    expect(find.text('14'), findsOneWidget);
+    game.update(4.99);
+    expect(game.run!.phase, GamePhase.initialPeek);
+    game.update(.01);
+    expect(game.run!.phase, GamePhase.awaitingFirstPick);
+    _clear(game);
+    await _flushUi(tester);
+    expect(find.text('Vault cleared'), findsOneWidget);
+    expect(find.textContaining('Time +'), findsNothing);
+    expect(find.text('Coins +100'), findsOneWidget);
+    expect(game.coins, 600);
+    final oldVault = game.vaults.first;
+    await tester.tap(find.text('Retry'));
+    await _flushUi(tester);
+    game.update(5);
+    expect(oldVault.isMounted, isFalse);
+    _clear(game);
+    await _flushUi(tester);
+    expect(game.coins, 600);
+    await tester.tap(find.text('Next Level'));
+    await _flushUi(tester);
+    expect(find.text('Level 2 · Match every relic pair'), findsOneWidget);
+    await _start(tester, game);
+    expect(game.run!.level.levelId, 2);
+    expect(game.vaults, hasLength(8));
+    await tester.pumpWidget(const SizedBox());
+    await _flushUi(tester);
+    expect(game.onChanged, isNull);
+    expect(game.vaults, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'all five engine-backed boards are clearable through animation handshakes',
+    (tester) async {
+      final game = await _open(tester);
+      const maps = [
+        (2, 3, 10, 45),
+        (2, 4, 12, 60),
+        (3, 4, 16, 75),
+        (4, 4, 22, 90),
+        (4, 4, 22, 95),
+      ];
+      for (var level = 0; level < maps.length; level++) {
+        final (rows, cols, moves, timer) = maps[level];
+        game.startRun(
+          LevelConfig(
+            levelId: level + 1,
+            chapter: 1,
+            rows: rows,
+            cols: cols,
+            moves: moves,
+            timerSec: timer,
+          ),
+          assist: false,
+          seed: 41,
+        );
+        game.update(3);
+        _clear(game);
+        expect(game.run!.board.isCleared, isTrue);
+        expect(game.result!.stars, 3);
+      }
+    },
+  );
+}
+
+Future<void> _flushUi(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump();
+}

@@ -6,8 +6,7 @@ import 'game/mflip_palette.dart';
 /// Application root for mFlip.
 ///
 /// Expects to be mounted under a `ProviderScope` (see `main.dart`).
-/// Phase 1 boots straight into [GameplayScreen]; routing to the saga map,
-/// shop, daily and leagues features arrives in later phases.
+/// Opens the Sunlit Crypt gameplay screen.
 class MFlipApp extends StatelessWidget {
   const MFlipApp({super.key});
 
