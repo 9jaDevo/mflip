@@ -43,10 +43,12 @@ enum GamePhase {
 final class GameStateMachine {
   GameStateMachine(
     this.level, {
-    required int seed,
+    required this.seed,
     this.assistMode = false,
     BossSwapGuard? blockBossSwap,
     this.runId = '',
+    int seedHeat = 0,
+    this.tutorial = false,
   }) : startingMoves = assistMode ? (level.moves * 7 + 4) ~/ 5 : level.moves,
        _timeRemaining = assistMode ? null : Duration(seconds: level.timerSec),
        _board = BoardModel.seeded(
@@ -56,13 +58,23 @@ final class GameStateMachine {
          modifiers: level.modifiers,
        ) {
     _movesRemaining = startingMoves;
+    _heat = seedHeat.clamp(0, 3);
+    if (_heat >= 2 && !assistMode && !tutorial) {
+      final pair = _boosterPair();
+      if (pair != null && _board.totalPairs > 1) _matchHidden(pair);
+    }
+    if (_heat == 3 && !assistMode && !tutorial) _freeShield = true;
     if (level.tremor) _tremor = SeededRandom(seed + 104729);
     final definition = BossDefinition.forId(level.bossId);
     if (definition != null) {
       if (definition.maxHp > 0 && definition.maxHp != _board.totalPairs) {
         throw ArgumentError('Guardian HP must equal the number of pairs.');
       }
-      _boss = BossController(definition, seed: seed, blockSwap: blockBossSwap);
+      _boss = BossController(
+        definition,
+        seed: seed,
+        blockSwap: () => _shieldSwap() || (blockBossSwap?.call() ?? false),
+      );
     }
   }
 
@@ -72,6 +84,9 @@ final class GameStateMachine {
   static const _assistPeek = Duration(seconds: 5);
 
   final String runId;
+  final int seed;
+  final _dailyTaps = <int>[];
+  List<int> get dailyTaps => List.unmodifiable(_dailyTaps);
   int _flashUses = 0;
   int _pricedFlashUses = 0;
   bool _continued = false;
@@ -120,6 +135,13 @@ final class GameStateMachine {
     final time = _timeRemaining;
     return {
       'runId': runId,
+      'seed': seed,
+      if (level.levelId == 100) 'dailyTaps': dailyTaps,
+      'tutorial': tutorial,
+      'heat': _heat,
+      'shield': _shield,
+      'freezeMicros': _freeze.inMicroseconds,
+      'freeShield': _freeShield,
       'levelId': level.levelId,
       'assist': assistMode,
       'phase': stable,
@@ -162,10 +184,16 @@ final class GameStateMachine {
     }
     final run = GameStateMachine(
       level,
-      seed: 0,
+      seed: (data['seed'] as int?) ?? 0,
       assistMode: data['assist'] as bool,
       runId: data['runId'] as String,
+      tutorial: data['tutorial'] == true,
     );
+    final taps = (data['dailyTaps'] as List?)?.cast<int>() ?? const <int>[];
+    if (taps.length > 55 || taps.any((tap) => tap < 0 || tap >= 24)) {
+      throw const FormatException('Invalid daily moves');
+    }
+    run._dailyTaps.addAll(taps);
     final phase = GamePhase.values.byName(data['phase'] as String);
     final slots = (data['slots'] as List<Object?>)
         .cast<Map<String, Object?>>()
@@ -192,7 +220,12 @@ final class GameStateMachine {
     final bossState = data['bossRandom'] as int?;
     final cooldown = data['bossCooldown'] as int;
     if (boss != null && bossState != null) {
-      run._boss = BossController.restore(boss, bossState, cooldown, null);
+      run._boss = BossController.restore(
+        boss,
+        bossState,
+        cooldown,
+        run._shieldSwap,
+      );
     } else if (boss != null || bossState != null || cooldown != 0) {
       throw const FormatException('Invalid boss state');
     }
@@ -206,6 +239,12 @@ final class GameStateMachine {
     run._goldCoins = data['goldCoins'] as int;
     run._flashUses = data['flashUsesThisLevel'] as int;
     run._pricedFlashUses = (data['pricedFlashUses'] as int?) ?? 0;
+    run._heat = ((data['heat'] as int?) ?? 0).clamp(0, 3);
+    run._shield = ((data['shield'] as int?) ?? 0).clamp(0, 2);
+    run._freeze = Duration(
+      microseconds: ((data['freezeMicros'] as int?) ?? 0).clamp(0, 15000000),
+    );
+    run._freeShield = data['freeShield'] == true;
     run._continued = (data['continued'] as bool?) ?? false;
     final loss = data['loss'] as String?;
     run._loss = loss == null ? null : LossReason.values.byName(loss);
@@ -284,9 +323,163 @@ final class GameStateMachine {
   };
 
   final LevelConfig level;
-  final bool assistMode;
+  final bool assistMode, tutorial;
+  int _heat = 0, _shield = 0;
+  Duration _freeze = Duration.zero;
+  bool _freeShield = false;
+  bool get freeShield => _freeShield;
+  bool get canShield =>
+      boss != null &&
+      _shield == 0 &&
+      _freeze == Duration.zero &&
+      (_phase == GamePhase.levelInit || !isInputLocked);
+  bool activateShield() {
+    if (!canShield) return false;
+    _freeShield = false;
+    _shield = 2;
+    _freeze = const Duration(seconds: 15);
+    return true;
+  }
+
+  bool _shieldSwap() {
+    if (_shield == 0) return false;
+    _shield--;
+    return true;
+  }
+
+  List<int>? _boosterPair() {
+    final pairs = <RelicType, List<int>>{};
+    for (final slot in _board.slots) {
+      if (_board.canReveal(slot.slotId) &&
+          slot.modifier != SlotModifier.golden) {
+        (pairs[slot.relicId] ??= []).add(slot.slotId);
+      }
+    }
+    final usable = pairs.values.where((ids) => ids.length == 2).toList();
+    if (usable.isEmpty) return null;
+    return usable[SeededRandom(
+      _board.slots.fold(
+        _movesRemaining,
+        (value, slot) =>
+            (value * 33 + slot.relicId.index + slot.state.index) % 2147483647,
+      ),
+    ).nextInt(usable.length)];
+  }
+
+  void _matchHidden(List<int> pair) {
+    _board = _board.reveal(pair.first).reveal(pair.last).matchRevealedPair();
+  }
+
+  bool get canMagnet =>
+      _phase == GamePhase.awaitingFirstPick && _boosterPair() != null;
+
+  List<GameEvent> useMagnet() {
+    if (!canMagnet) return const [];
+    final pair = _boosterPair()!;
+    _matchHidden(pair);
+    _comboStreak++;
+    if (_comboStreak > _maxCombo) _maxCombo = _comboStreak;
+    final points = ScoreCalculator.pairPoints(_comboStreak);
+    _score += points;
+    return [
+      PairMatched(pair.first, pair.last, _comboStreak, points),
+      BoardReconcileRequired(_board),
+      ..._finishTurn(advanceBoss: false),
+    ];
+  }
+
+  bool get canWildcard =>
+      _phase == GamePhase.levelInit &&
+      !_board.slots.any((slot) => slot.modifier == SlotModifier.wildcard) &&
+      _board.slots.any(
+        (slot) =>
+            slot.modifier == SlotModifier.none &&
+            _board.slots
+                    .where(
+                      (mate) =>
+                          mate.relicId == slot.relicId &&
+                          mate.modifier == SlotModifier.none,
+                    )
+                    .length ==
+                2,
+      );
+
+  bool armWildcard() {
+    if (!canWildcard) return false;
+    final relic = _board.slots
+        .firstWhere(
+          (slot) =>
+              slot.modifier == SlotModifier.none &&
+              _board.slots
+                      .where(
+                        (mate) =>
+                            mate.relicId == slot.relicId &&
+                            mate.modifier == SlotModifier.none,
+                      )
+                      .length ==
+                  2,
+        )
+        .relicId;
+    for (final slot in _board.slots.where((slot) => slot.relicId == relic)) {
+      _board = _board.changeFaceDownModifier(
+        slot.slotId,
+        SlotModifier.wildcard,
+      );
+    }
+    return true;
+  }
+
+  // Retain real relic identities in pairs. Wildcard matching exchanges the
+  // hidden mate with the wildcard, then removes both wildcard markers.
+  void _resolveWildcard(int first, int second) {
+    final chosen = _board.slots[second], picked = _board.slots[first];
+    if (chosen.modifier != SlotModifier.wildcard &&
+        picked.modifier != SlotModifier.wildcard) {
+      return;
+    }
+    final wild = chosen.modifier == SlotModifier.wildcard ? chosen : picked;
+    final other = wild == chosen ? picked : chosen;
+    final original = _board;
+    var next = _board.hideRevealed();
+    if (wild.relicId != other.relicId) {
+      final mate = next.slots.firstWhere(
+        (s) => s.relicId == other.relicId && s.slotId != other.slotId,
+      );
+      // Remove the displaced mate's seal before rotating it. The booster
+      // rearranges a pair, and must not leave a chain on a matched slot.
+      next = next.changeFaceDownModifier(mate.slotId, SlotModifier.none);
+      next = next.rotateFaceDown([wild.slotId, mate.slotId]);
+    }
+    for (final slot in next.slots.where(
+      (s) => s.modifier == SlotModifier.wildcard,
+    )) {
+      next = next.changeFaceDownModifier(slot.slotId, SlotModifier.none);
+    }
+    try {
+      _board = BoardModel.restore(
+        next.rows,
+        next.cols,
+        next.slots,
+      ).reveal(first).reveal(second);
+    } on FormatException {
+      _board = original;
+    }
+  }
+
+  int? get tutorialTarget {
+    if (!tutorial || isInputLocked) return null;
+    final first = _firstSlot;
+    return _board.slots
+        .firstWhere(
+          (slot) =>
+              _board.canReveal(slot.slotId) &&
+              (first == null || slot.relicId == _board.slots[first].relicId),
+        )
+        .slotId;
+  }
+
   final int startingMoves;
-  bool get ranked => !assistMode;
+  bool get ranked => !assistMode && level.levelId != 100;
 
   GamePhase _phase = GamePhase.levelInit;
   BoardModel _board;
@@ -332,7 +525,10 @@ final class GameStateMachine {
             microseconds: (level.peekSec * Duration.microsecondsPerSecond)
                 .round(),
           );
-    final cue = _beginAnimation(GamePhase.initialPeek, duration);
+    final cue = _beginAnimation(
+      GamePhase.initialPeek,
+      duration + Duration(milliseconds: assistMode ? 0 : 500 * _heat),
+    );
     return [
       LevelInitialized(
         levelId: level.levelId,
@@ -352,7 +548,12 @@ final class GameStateMachine {
   }
 
   List<GameEvent> tapSlot(int slotId) {
-    if (isInputLocked || !_board.canReveal(slotId)) return const [];
+    if (isInputLocked ||
+        !_board.canReveal(slotId) ||
+        (tutorial && slotId != tutorialTarget)) {
+      return const [];
+    }
+    if (level.levelId == 100 && _dailyTaps.length < 55) _dailyTaps.add(slotId);
     if (_board.slots[slotId].modifier == SlotModifier.frost) {
       _board = _board.changeFaceDownModifier(slotId, SlotModifier.none);
       return [FrostCracked(slotId), BoardReconcileRequired(_board)];
@@ -384,6 +585,7 @@ final class GameStateMachine {
     _movesRemaining--;
     final slotA = _firstSlot!;
     final slotB = _secondSlot!;
+    _resolveWildcard(slotA, slotB);
     if (_board.slots[slotA].relicId != _board.slots[slotB].relicId) {
       _comboStreak = 0;
       final hold = _beginAnimation(GamePhase.resolvingPair, _mismatchDuration);
@@ -468,6 +670,11 @@ final class GameStateMachine {
     if (elapsed.isNegative) throw ArgumentError.value(elapsed, 'elapsed');
     final remaining = _timeRemaining;
     if (!_phase._clockRuns || remaining == null) return const [];
+    if (_freeze > Duration.zero) {
+      final frozen = elapsed < _freeze ? elapsed : _freeze;
+      _freeze -= frozen;
+      elapsed -= frozen;
+    }
     if (elapsed < remaining) {
       _timeRemaining = remaining - elapsed;
       return const [];
@@ -499,7 +706,7 @@ final class GameStateMachine {
     return true;
   }
 
-  List<GameEvent> _finishTurn() {
+  List<GameEvent> _finishTurn({bool advanceBoss = true}) {
     _firstSlot = null;
     _secondSlot = null;
     // A clear on the last move is still a win.
@@ -518,7 +725,7 @@ final class GameStateMachine {
       ];
     }
     if (_movesRemaining == 0) return [_lose(LossReason.movesExhausted)];
-    var targets = _boss?.afterMove(_board, canAct: true);
+    var targets = advanceBoss ? _boss?.afterMove(_board, canAct: true) : null;
     final random = _tremor;
     if (random != null && _board.pairsMatched == _board.totalPairs ~/ 2) {
       _tremor = null;

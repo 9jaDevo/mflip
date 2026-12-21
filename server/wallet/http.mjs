@@ -4,6 +4,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { Ledger, SettlementError } from './ledger.mjs';
+import { Competition } from './competition.mjs';
 import { admobEvent, revenueCatEvent } from './providers.mjs';
 
 const env = process.env;
@@ -14,7 +15,7 @@ const hostedQa = env.MFLIP_ENABLE_ISOLATED_QA === 'true' && project === env.MFLI
 if (!local && !hostedQa) throw new Error('Use local Firebase emulators or an explicitly configured isolated QA project');
 initializeApp({ projectId: project });
 const db = getFirestore();
-const ledger = new Ledger({
+const store = {
   run: (fn) => db.runTransaction(async (transaction) => {
     const ref = (key) => db.collection('phase6Ledger').doc(createHash('sha256').update(key).digest('hex'));
     const writes = new Map();
@@ -25,7 +26,9 @@ const ledger = new Ledger({
     for (const [key, value] of writes) transaction.set(ref(key), value);
     return result;
   }),
-});
+};
+const ledger = new Ledger(store);
+const competition = new Competition(store, ledger);
 const units = new Map((env.MFLIP_QA_SSV_UNITS ?? '').split(',').filter(
   (unit) => /^ca-app-pub-\d{16}\/\d{10}$/.test(unit),
 ).map((unit) => [unit.split('/').at(-1), unit]));
@@ -95,6 +98,13 @@ const server = createServer(async (req, res) => {
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
+    if (['/daily-start', '/daily-submit', '/leaderboard'].includes(path)) {
+      if (!local || env.MFLIP_ENABLE_RETENTION_QA !== 'true') throw new SettlementError(404, 'route unavailable');
+      const result = path === '/daily-start' ? await competition.begin(uid)
+        : path === '/daily-submit' ? await competition.submit(uid, data)
+        : { players: await competition.scores(uid, data.category) };
+      return reply(res, 200, result);
+    }
     if (path === '/purchase-status') return reply(res, 200, await ledger.purchaseStatus(uid, data.product, data.transaction));
     if (path === '/actions') return reply(res, 200, await ledger.action(uid, data.action, data.id));
     if (path === '/ad-challenges') {

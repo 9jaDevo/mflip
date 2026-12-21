@@ -98,6 +98,8 @@ export class Ledger {
       return { state: receipt.active && !receipt.refunded ? 'verified' : 'reversed' };
     });
   }
+  newWallet() { return fresh(); }
+
   writeWallet(tx, uid, wallet) {
     wallet.revision++;
     tx.set(walletKey(uid), wallet);
@@ -168,7 +170,7 @@ export class Ledger {
   async action(uid, action, id) {
     const now = this.clock(), today = day(now);
     requireCondition(typeof id === 'string' && /^[a-zA-Z0-9_-]{16,80}$/.test(id), 400, 'invalid idempotency key');
-    requireCondition(['buyMagnet', 'freeSpin', 'passCheckIn'].includes(action), 400, 'invalid action');
+    requireCondition(['buyMagnet', 'freeSpin', 'passCheckIn', 'dailyLogin', 'takeFlash', 'takeMagnet', 'takeShield', 'takeWildcard', 'takeExtraMoves', 'takeKey', 'takeFullKeys'].includes(action), 400, 'invalid action');
     const spinRoll = action === 'freeSpin' ? this.roll() : null;
     return this.store.run(async (tx) => {
       const operation = 'action:' + uid + ':' + id;
@@ -180,7 +182,24 @@ export class Ledger {
       }
       const dayKey = 'daily:' + uid + ':' + action + ':' + today;
       let result;
-      if (action === 'buyMagnet') {
+      const exchange = {
+        takeFlash: ['flash', 0], takeMagnet: ['magnet', 220],
+        takeShield: ['bossShield', 250], takeWildcard: ['wildcard', 300],
+        takeExtraMoves: ['extraMoves', 200], takeKey: [null, 150], takeFullKeys: [null, 500],
+      }[action];
+      if (exchange) {
+        const [booster, price] = exchange;
+        if (booster && (wallet.boosters[booster] ?? 0) > 0) {
+          addBooster(wallet, booster, -1);
+        } else {
+          requireCondition(price > 0 && wallet.paidCoins >= 0 &&
+            wallet.paidCoins + wallet.promoCoins >= price, 409, 'insufficient coins or inventory');
+          const promo = Math.min(wallet.promoCoins, price);
+          wallet.promoCoins -= promo;
+          wallet.paidCoins -= price - promo;
+        }
+        result = booster ? { booster } : { keys: action === 'takeKey' ? 1 : 7 };
+      } else if (action === 'buyMagnet') {
         requireCondition(wallet.paidCoins >= 0 && wallet.paidCoins + wallet.promoCoins >= 220, 409, 'insufficient coins');
         const promo = Math.min(220, wallet.promoCoins);
         wallet.promoCoins -= promo;
@@ -192,6 +211,20 @@ export class Ledger {
         requireCondition(!daily, 409, 'already claimed today');
         if (action === 'freeSpin') {
           result = giveSpin(wallet, spinRoll);
+        } else if (action === 'dailyLogin') {
+          const cursorKey = 'loginCursor:' + uid;
+          const previous = await tx.get(cursorKey);
+          requireCondition(!previous || previous.day < today, 409, 'already claimed today');
+          const yesterday = day(now - 86400000);
+          const streak = previous?.day === yesterday ? previous.streak % 7 + 1 : 1;
+          const coins = [50, 75, 100, 125, 150, 200, 600][streak - 1];
+          wallet.promoCoins += coins;
+          if (streak === 7) {
+            addBooster(wallet, 'flash', 2);
+            addBooster(wallet, 'wildcard', 1);
+          }
+          tx.set(cursorKey, { day: today, streak });
+          result = { coins, streak };
         } else {
           requireCondition(passActive(wallet, now), 409, 'vault pass inactive');
           const periodKey = 'passClaims:' + uid + ':' + wallet.pass.key;
@@ -209,7 +242,7 @@ export class Ledger {
     });
   }
 
-  async challenge(uid, { placement, attempt, booster, unit, device }) {
+  async challenge(uid, { placement, attempt, booster, unit, device, campaignKeys = false }) {
     requireCondition(placements.includes(placement) && unit && typeof device === 'string' && /^[a-zA-Z0-9_-]{16,80}$/.test(device), 400, 'invalid placement or device');
     const attemptBound = placement === 'continue' || placement === 'doubleClear';
     requireCondition(!attemptBound || (typeof attempt === 'string' && /^[a-zA-Z0-9_-]{16,80}$/.test(attempt)), 400, 'invalid attempt');
@@ -221,10 +254,11 @@ export class Ledger {
       const count = (await tx.get(quota))?.count ?? 0;
       requireCondition(count < rewardLimit(placement), 409, 'reward limit');
       const wallet = await tx.get(walletKey(uid)) ?? fresh();
-      requireCondition(placement !== 'key' || wallet.keys === 0, 409, 'rewarded key requires zero keys');
+      requireCondition(placement !== 'key' || campaignKeys === true || wallet.keys === 0, 409, 'rewarded key requires zero keys');
       tx.set('challenge:' + id, {
         uid, placement, attempt: attemptBound ? attempt : null,
         booster: placement === 'booster' ? booster : null,
+        campaignKeys: placement === 'key' && campaignKeys === true,
         unit, device, issued: now, expires: now + 20 * 60000,
       });
       return { id, expires: now + 20 * 60000 };
@@ -259,8 +293,10 @@ export class Ledger {
         case 'doubleClear': reward = { doubleClear: true }; break;
         case 'booster': addBooster(wallet, challenge.booster, 1); reward = { booster: challenge.booster }; break;
         case 'key':
-          requireCondition(wallet.keys === 0, 409, 'rewarded key requires zero keys');
-          wallet.keys++;
+          if (!challenge.campaignKeys) {
+            requireCondition(wallet.keys === 0, 409, 'rewarded key requires zero keys');
+            wallet.keys++;
+          }
           reward = { keys: 1 };
           break;
         case 'spin': reward = giveSpin(wallet, roll); break;

@@ -34,7 +34,57 @@ abstract interface class ReceiptLookup {
   );
 }
 
-final class FirebaseWalletClient implements WalletGateway, ReceiptLookup {
+typedef DailyTicket = ({String id, String date});
+typedef DailyCrown = ({String date, int coins, int score, int stars});
+typedef Standing = ({String player, int score, int elapsedMs});
+
+enum LeaderboardCategory { weekly, allTime, friends, cohort }
+
+abstract interface class CompetitionGateway {
+  Future<DailyTicket> startDaily(String uid);
+  Future<DailyCrown> submitDaily(String uid, String id, List<int> taps);
+  Future<List<Standing>> leaderboard(String uid, LeaderboardCategory category);
+}
+
+final class FirebaseWalletClient
+    implements WalletGateway, ReceiptLookup, CompetitionGateway {
+  @override
+  Future<DailyTicket> startDaily(String uid) async {
+    final j = await _request(uid, '/daily-start', {});
+    return (id: j['id'] as String, date: j['date'] as String);
+  }
+
+  @override
+  Future<DailyCrown> submitDaily(String uid, String id, List<int> taps) async {
+    final j = await _request(uid, '/daily-submit', {
+      'id': id,
+      'taps': taps,
+      'assist': false,
+    });
+    return (
+      date: j['crown'] as String,
+      coins: j['coins'] as int,
+      score: j['score'] as int,
+      stars: j['stars'] as int,
+    );
+  }
+
+  @override
+  Future<List<Standing>> leaderboard(
+    String uid,
+    LeaderboardCategory category,
+  ) async {
+    final j = await _request(uid, '/leaderboard', {'category': category.name});
+    return [
+      for (final row in (j['players'] as List).map(readObject))
+        (
+          player: row['player'] as String,
+          score: row['score'] as int,
+          elapsedMs: row['elapsedMs'] as int,
+        ),
+    ];
+  }
+
   @override
   Future<ReceiptState> purchaseStatus(
     String uid,
@@ -140,6 +190,8 @@ final class FirebaseWalletClient implements WalletGateway, ReceiptLookup {
     final json = await _request(uid, '/ad-challenges', {
       'placement': placement.wire,
       'unit': unit,
+      if (placement == RewardPlacement.vaultKey && attempt == 'campaign')
+        'campaignKeys': true,
       'device': device,
       'attempt': attempt,
       'booster': booster,

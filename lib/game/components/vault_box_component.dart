@@ -263,7 +263,8 @@ final class VaultBoxComponent extends PositionComponent
       }
       _edge.strokeWidth = 1.3;
     }
-    if (_slot.modifier == SlotModifier.golden &&
+    if ((_slot.modifier == SlotModifier.golden ||
+            _slot.modifier == SlotModifier.wildcard) &&
         _visual != VaultVisual.matched) {
       canvas.drawRRect(
         _warningBounds,

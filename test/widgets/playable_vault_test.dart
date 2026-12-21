@@ -2,6 +2,7 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mflip/data/local/save_session.dart';
 import 'package:mflip/engine/fsm/game_state_machine.dart';
 import 'package:mflip/engine/models/game_events.dart';
 import 'package:mflip/engine/models/level_config.dart';
@@ -95,6 +96,28 @@ void _resolvePicks(MFlipGame game, int a, int b) {
 }
 
 void main() {
+  testWidgets('fresh save boots into the guided Level 1 run', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    rootBundle.clear();
+    final saves = SaveSession(null, null);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(MaterialApp(home: GameplayScreen(saves: saves)));
+    });
+    final game = tester.widget<GameWidget<MFlipGame>>(_boardWidget).game!;
+    for (var i = 0; i < 50 && game.run == null; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(game.run?.level.levelId, 1);
+    expect(game.run?.tutorial, true);
+    expect(saves.progress.tutorialStarted, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('map opens the shop and returns without starting a run', (
     tester,
   ) async {

@@ -1,0 +1,186 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { SettlementError } from './ledger.mjs';
+
+export const leagueTiers = Object.freeze(['bronze', 'silver', 'gold', 'sapphire', 'diamond']);
+const stamp = (ms) => new Date(ms).toISOString().slice(0, 10);
+const dayMs = 86400000;
+function week(ms) {
+  const date = new Date(ms);
+  return stamp(ms - (date.getUTCDay() + 6) % 7 * dayMs);
+}
+function check(condition, message) {
+  if (!condition) throw new SettlementError(400, message);
+}
+function random(seed) {
+  let state = seed % 2147483646 + 1;
+  return (bound) => {
+    const limit = 2147483646 - 2147483646 % bound;
+    do { state = state * 48271 % 2147483647; } while (state - 1 >= limit);
+    return (state - 1) % bound;
+  };
+}
+export function replayDaily(date, taps, elapsedMs) {
+  check(/^\d{4}-\d{2}-\d{2}$/.test(date) && Array.isArray(taps) && taps.length <= 55 &&
+    Number.isSafeInteger(elapsedMs) && elapsedMs >= 0 && elapsedMs < 120000, 'invalid replay');
+  const seed = Number(date.replaceAll('-', ''));
+  const rotation = Math.floor(Date.parse(date + 'T00:00:00Z') / dayMs) % 3;
+  const next = random(seed);
+  const shake = random(seed + 104729);
+  const slots = Array.from({ length: 24 }, (_, id) => ({
+    relic: Math.floor(id / 2), matched: false, modifier: '',
+  }));
+  for (let i = 23; i > 0; i--) {
+    const j = next(i + 1);
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  if (rotation === 0) for (const id of [8, 15]) slots[id].modifier = 'chain';
+  if (rotation === 1) for (const id of [4, 13, 19]) slots[id].modifier = 'frost';
+  const adjacent = (a, b) => Math.abs(a % 6 - b % 6) + Math.abs(Math.floor(a / 6) - Math.floor(b / 6)) === 1;
+  let first = null, pairs = 0, moves = 26, combo = 0, max = 0, points = 0, minMs = 0;
+  for (const id of taps) {
+    check(Number.isInteger(id) && id >= 0 && id < 24 && moves > 0 && pairs < 12, 'invalid tap');
+    const slot = slots[id];
+    check(!slot.matched && id !== first && slot.modifier !== 'chain', 'unavailable vault');
+    if (slot.modifier === 'frost') {
+      slot.modifier = '';
+      continue;
+    }
+    minMs += 180;
+    if (first === null) {
+      first = id;
+      continue;
+    }
+    moves--;
+    if (slots[first].relic !== slot.relic) {
+      combo = 0;
+      minMs += 550;
+    } else {
+      slots[first].matched = slot.matched = true;
+      pairs++;
+      combo++;
+      max = Math.max(max, combo);
+      points += 100 + 50 * Math.min(combo - 1, 5);
+      for (let i = 0; i < 24; i++) {
+        if (slots[i].modifier === 'chain' && (adjacent(i, first) || adjacent(i, id))) slots[i].modifier = '';
+      }
+      if (rotation === 2 && pairs === 6) {
+        const pool = slots.flatMap((s, i) => s.matched ? [] : [i]);
+        const a = pool.splice(shake(pool.length), 1)[0];
+        const others = pool.filter(i => slots[i].relic !== slots[a].relic);
+        if (others.length > 0) {
+          const b = others[shake(others.length)];
+          [slots[a], slots[b]] = [slots[b], slots[a]];
+          minMs += 2100;
+        }
+      }
+    }
+    first = null;
+  }
+  check(pairs === 12 && elapsedMs >= minMs, 'incomplete or implausibly fast run');
+  const stars = moves * 100 >= 26 * 35 && max >= 3 ? 3 : moves * 100 >= 26 * 20 ? 2 : 1;
+  return { stars, score: points + moves * 75 + Math.floor((120000 - elapsedMs) / 1000) * 10 };
+}
+
+export class Competition {
+  constructor(store, ledger, clock = Date.now) {
+    this.store = store;
+    this.ledger = ledger;
+    this.clock = clock;
+  }
+
+  async begin(uid) {
+    const id = randomUUID(), issued = this.clock();
+    const date = stamp(issued);
+    return this.store.run(async tx => {
+      const previous = await tx.get('dailyTicket:' + uid + ':' + date);
+      if (previous && issued - previous.issued < 123000) return previous;
+      const ticket = { id, issued, date };
+      tx.set('dailyTicket:' + uid + ':' + date, ticket);
+      return ticket;
+    });
+  }
+
+  async submit(uid, { id, taps, assist }) {
+    const now = this.clock(), date = stamp(now);
+    check(assist === false && typeof id === 'string' && id.length === 36, 'unranked or invalid run');
+    return this.store.run(async tx => {
+      const claim = 'dailyCrown:' + uid + ':' + date;
+      const previous = await tx.get(claim);
+      if (previous?.id === id) return previous;
+      check(!previous, 'daily reward already claimed');
+      const ticket = await tx.get('dailyTicket:' + uid + ':' + date);
+      check(ticket?.id === id, 'server run ticket required');
+      const elapsedMs = now - ticket.issued - 3000;
+      const result = replayDaily(date, taps, elapsedMs);
+      const period = week(now);
+      const seatKey = 'leagueSeat:' + period + ':' + uid;
+      const seat = await tx.get(seatKey);
+      const priorWeek = week(now - 7 * dayMs);
+      const priorSeat = seat ? null : await tx.get('leagueSeat:' + priorWeek + ':' + uid);
+      let tier = seat?.tier ?? priorSeat?.tier ?? leagueTiers[0];
+      if (priorSeat) {
+        const prior = await tx.get('cohort:' + priorWeek + ':' + tier + ':' + priorSeat.group);
+        const place = prior?.players.findIndex(player => player.uid === uid) ?? -1;
+        if (place >= 0 && place < 5 && prior.players.length === 30) {
+          tier = leagueTiers[Math.min(leagueTiers.length - 1, leagueTiers.indexOf(tier) + 1)];
+        }
+      }
+      const prefix = 'cohort:' + period + ':' + tier + ':';
+      const head = await tx.get(prefix + 'head');
+      let group = seat?.group ?? head?.group ?? 0;
+      let cohort = await tx.get(prefix + group);
+      if (!seat && (cohort?.players.length ?? 0) >= 30) {
+        group++;
+        cohort = await tx.get(prefix + group);
+      }
+      const weeklyKey = 'board:weekly:' + period;
+      const weekly = await tx.get(weeklyKey);
+      const all = await tx.get('board:all-time');
+      const playerKey = 'best:' + uid;
+      const best = await tx.get(playerKey);
+      const wallet = await tx.get('wallet:' + uid) ?? this.ledger.newWallet();
+      const row = { uid, score: result.score, elapsedMs, stars: result.stars };
+      const update = (rows, limit) => {
+        const prior = rows.find(player => player.uid === uid);
+        const pick = prior && (prior.score > row.score ||
+          (prior.score === row.score && prior.elapsedMs <= row.elapsedMs)) ? prior : row;
+        return [...rows.filter(player => player.uid !== uid), pick]
+          .sort((a, b) => b.score - a.score || a.elapsedMs - b.elapsedMs || a.uid.localeCompare(b.uid)).slice(0, limit);
+      };
+      const reward = { id, ...result, coins: [150, 225, 300][result.stars - 1], crown: date };
+      wallet.promoCoins += reward.coins;
+      this.ledger.writeWallet(tx, uid, wallet);
+      tx.set(claim, reward);
+      tx.set(weeklyKey, { players: update(weekly?.players ?? [], 50) });
+      tx.set('board:all-time', { players: update(all?.players ?? [], 50) });
+      tx.set(playerKey, { players: update(best?.players ?? [], 1) });
+      tx.set(prefix + group, { players: update(cohort?.players ?? [], 30) });
+      if (!seat) {
+        tx.set(seatKey, { group, tier });
+        tx.set(prefix + 'head', { group: Math.max(group, head?.group ?? 0) });
+      }
+      return reward;
+    });
+  }
+
+  async scores(uid, category) {
+    check(['weekly', 'allTime', 'friends', 'cohort'].includes(category), 'invalid leaderboard');
+    const rows = await this.store.run(async tx => {
+      const period = week(this.clock());
+      if (category === 'weekly') return (await tx.get('board:weekly:' + period))?.players ?? [];
+      if (category === 'allTime') return (await tx.get('board:all-time'))?.players ?? [];
+      if (category === 'cohort') {
+        const seat = await tx.get('leagueSeat:' + period + ':' + uid);
+        return seat ? (await tx.get('cohort:' + period + ':' + seat.tier + ':' + seat.group))?.players ?? [] : [];
+      }
+      const friends = (await tx.get('friends:' + uid))?.uids ?? [];
+      const rows = [];
+      for (const friend of [uid, ...friends.slice(0, 50)]) {
+        const best = (await tx.get('best:' + friend))?.players?.[0];
+        if (best) rows.push(best);
+      }
+      return rows.sort((a,b)=>b.score-a.score || a.elapsedMs-b.elapsedMs || a.uid.localeCompare(b.uid));
+    });
+    return rows.map(({uid: player, ...row}) => ({...row, player: createHash('sha256').update(player).digest('hex').slice(0, 16)}));
+  }
+}

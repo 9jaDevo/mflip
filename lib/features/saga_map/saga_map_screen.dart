@@ -67,11 +67,7 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
     setState(() {});
     await widget.onClaim?.call();
     if (!mounted) return;
-    final booster = switch (reward.booster) {
-      Booster.flash => 'Flash Peek',
-      Booster.bossShield => 'Boss Shield',
-      Booster.wildcard => 'Wildcard',
-    };
+    final booster = reward.booster.label;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(

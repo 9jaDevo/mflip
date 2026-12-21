@@ -260,7 +260,10 @@ void main() {
       }
       expect(p.unlimitedKeysUntilUtc, now.add(const Duration(minutes: 130)));
       for (final b in Booster.values) {
-        expect(p.boosterCount(b), 2);
+        expect(
+          p.boosterCount(b),
+          b == Booster.magnet || b == Booster.extraMoves ? 0 : 2,
+        );
       }
       expect(p.unlocked(21), isFalse);
       expect(SessionProgress().current, 1);

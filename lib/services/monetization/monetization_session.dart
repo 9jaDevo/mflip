@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/local/save_session.dart';
 import '../../data/models/mflip_save_data.dart';
+import '../../engine/retention/retention_rules.dart';
 import 'admob_service.dart';
 import 'contracts.dart';
 import 'wallet_client.dart';
@@ -27,6 +28,7 @@ final class MonetizationSession {
   String get _device =>
       saves.transactions.putIfAbsent('device', saves.newRunId) as String;
   ApplyContinue? applyContinue;
+  ApplyContinue? applyKey;
   bool _busy = false;
   bool get supportsVerifiedAds =>
       wallet != null && ads.verifiedRewardUnit != null;
@@ -72,6 +74,23 @@ final class MonetizationSession {
       if (saves.localError.value) return 'Local save unavailable';
       try {
         authoritative.value = await gateway.action(owner, action, id);
+        if (uid != owner) return 'Wallet action pending';
+        final booster = switch (action) {
+          WalletAction.takeFlash => Booster.flash,
+          WalletAction.takeMagnet => Booster.magnet,
+          WalletAction.takeShield => Booster.bossShield,
+          WalletAction.takeWildcard => Booster.wildcard,
+          WalletAction.takeExtraMoves => Booster.extraMoves,
+          _ => null,
+        };
+        final keys = switch (action) {
+          WalletAction.takeKey => 1,
+          WalletAction.takeFullKeys => 7,
+          _ => 0,
+        };
+        if (booster != null || keys != 0) {
+          saves.progress.grantLocalItem(id, booster: booster, keys: keys);
+        }
       } on WalletRequestException catch (error) {
         if (error.status == 409 || error.status == 400) {
           saves.transactions.remove('walletAction');
@@ -188,6 +207,11 @@ final class MonetizationSession {
       final attempt = pending['attempt'] as String?;
       if (pending['placement'] == RewardPlacement.continueRun.name) {
         if (attempt == null || !(applyContinue?.call(attempt) ?? false)) {
+          return 'Verification pending';
+        }
+      } else if (pending['placement'] == RewardPlacement.vaultKey.name &&
+          pending['attempt'] == 'campaign') {
+        if (!(applyKey?.call(pending['id'] as String) ?? false)) {
           return 'Verification pending';
         }
       } else if (pending['placement'] == RewardPlacement.doubleClear.name &&

@@ -218,7 +218,7 @@ final class MFlipSave {
       'economy': {
         'vaultCoins': p.coins,
         'vaultKeys': p.vaultKeys,
-        'lastKeyRegenUtc': metadata.lastKeyRegen?.toIso8601String(),
+        'lastKeyRegenUtc': p.keyRegenSince?.toIso8601String(),
         'unlimitedKeysUntilUtc': p.unlimitedKeysUntilUtc?.toIso8601String(),
         'hasRemovedForcedAds': false,
         'vaultPassActiveUntilUtc': null,
@@ -226,10 +226,10 @@ final class MFlipSave {
       },
       'boosters': {
         'flashPeek': p.boosterCount(Booster.flash),
+        'relicMagnet': p.boosterCount(Booster.magnet),
+        'extraMoves': p.boosterCount(Booster.extraMoves),
         'bossShield': p.boosterCount(Booster.bossShield),
         'wildcard': p.boosterCount(Booster.wildcard),
-        'relicMagnet': 0,
-        'extraMoves': 0,
       },
       'dailyState': {
         'streakDay': metadata.dailyStreak,
@@ -320,15 +320,18 @@ final class MFlipSave {
         boosters = readObject(_json['boosters']);
     final p = SessionProgress();
     campaign.apply(p);
+    p.keyRegenSince = readUtc(economy['lastKeyRegenUtc']);
     p.restoreLocal(
       coins: readInt(economy['vaultCoins'], 0, 1 << 40),
-      keys: readInt(economy['vaultKeys'], 0, 5),
+      keys: readInt(economy['vaultKeys'], 0, 7),
       streak: readInt(
         readObject(_json['progression'])['winStreakCount'],
         0,
         1 << 31,
       ),
       boosters: {
+        Booster.magnet: readInt(boosters['relicMagnet'] ?? 0, 0, 1 << 31),
+        Booster.extraMoves: readInt(boosters['extraMoves'] ?? 0, 0, 1 << 31),
         Booster.flash: readInt(boosters['flashPeek'], 0, 1 << 31),
         Booster.bossShield: readInt(boosters['bossShield'], 0, 1 << 31),
         Booster.wildcard: readInt(boosters['wildcard'], 0, 1 << 31),

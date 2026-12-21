@@ -90,6 +90,10 @@ class MFlipGame extends FlameGame {
   double _gridLeft = 0, _gridTop = 0, _stride = 0;
   Offset _indicator = Offset.zero;
   final _countdownLabels = <int, Paragraph>{};
+  final _tutorialMarker = Paint()
+    ..color = const Color(0xffffdc83)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.5;
   final _countdownFill = Paint()..color = const Color(0xE62C1923);
   final _countdownStroke = Paint()
     ..color = const Color(0xFFFFD588)
@@ -173,8 +177,8 @@ class MFlipGame extends FlameGame {
     }
   }
 
-  void prepareLevel(LevelConfig level) {
-    if (_disposed || (_run != null && result == null)) return;
+  void prepareLevel(LevelConfig level, {bool abandoned = false}) {
+    if (_disposed || (!abandoned && _run != null && result == null)) return;
     _run = null;
     _cue = null;
     _bursts.clear();
@@ -197,6 +201,10 @@ class MFlipGame extends FlameGame {
     int? seed,
     String runId = '',
     GameStateMachine? restored,
+    int heat = 0,
+    bool tutorial = false,
+    bool useWildcard = false,
+    bool useShield = false,
   }) {
     if (!isReady || _disposed || (_run != null && result == null)) return;
     prepareLevel(level);
@@ -207,7 +215,25 @@ class MFlipGame extends FlameGame {
           seed: seed ?? _random.nextInt(2147483646),
           assistMode: assist,
           runId: runId,
+          seedHeat: heat,
+          tutorial: tutorial,
         );
+    if (restored == null &&
+        useShield &&
+        run.canShield &&
+        (run.freeShield ||
+            progress.spendBooster(
+              Booster.bossShield,
+              Booster.bossShield.coins,
+            ))) {
+      run.activateShield();
+    }
+    if (restored == null &&
+        useWildcard &&
+        run.canWildcard &&
+        progress.spendBooster(Booster.wildcard, Booster.wildcard.coins)) {
+      run.armWildcard();
+    }
     if (restored != null &&
         progress.settledRewards.contains('golden-award:${run.runId}')) {
       _goldGranted = run.goldCoins;
@@ -239,7 +265,10 @@ class MFlipGame extends FlameGame {
 
   bool canPick(int slotId) {
     final run = _run;
-    return run != null && !run.isInputLocked && run.board.canReveal(slotId);
+    return run != null &&
+        !run.isInputLocked &&
+        run.board.canReveal(slotId) &&
+        (!run.tutorial || slotId == run.tutorialTarget);
   }
 
   void pick(int slotId) {
@@ -248,7 +277,12 @@ class MFlipGame extends FlameGame {
 
   void flash() {
     final run = _run;
-    if (_disposed || run == null || run.isInputLocked) return;
+    if (_disposed ||
+        run == null ||
+        run.isInputLocked ||
+        run.level.levelId == 100) {
+      return;
+    }
     final price = flashPrice;
     final useId = [run.runId, run.flashUses].join(':');
     if (price != null &&
@@ -258,9 +292,44 @@ class MFlipGame extends FlameGame {
     _handle(run.flashPeek(priced: price != null && price > 0));
   }
 
+  bool activateBooster(Booster booster, {required bool free}) {
+    final run = _run;
+    if (_disposed ||
+        run == null ||
+        run.level.levelId == 100 ||
+        (!free && run.level.levelId < booster.unlock)) {
+      return false;
+    }
+    final allowed = switch (booster) {
+      Booster.magnet => run.canMagnet,
+      Booster.bossShield => run.canShield,
+      Booster.extraMoves => run.canContinue,
+      _ => false,
+    };
+    if (!allowed) return false;
+    if (!free && !progress.spendBooster(booster, booster.coins)) return false;
+    switch (booster) {
+      case Booster.magnet:
+        _handle(run.useMagnet());
+      case Booster.bossShield:
+        run.activateShield();
+        _handle([BoardReconcileRequired(run.board)]);
+      case Booster.extraMoves:
+        continueFromVerifiedReward();
+      default:
+        return false;
+    }
+    return true;
+  }
+
   bool continueFromVerifiedReward() {
     final run = _run;
-    if (_disposed || run == null || !run.continueAfterLoss()) return false;
+    if (_disposed ||
+        run == null ||
+        run.level.levelId == 100 ||
+        !run.continueAfterLoss()) {
+      return false;
+    }
     result = null;
     reconcileAllVisualsFromBoardModel(run.board);
     _checkpoint();
@@ -433,7 +502,9 @@ class MFlipGame extends FlameGame {
           final moves = run.movesRemaining * 75;
           final time = (run.timeRemaining?.inSeconds ?? 0) * 10;
           final first = progress.stars(run.level.levelId) == 0;
-          final award = progress.unlocked(run.level.levelId)
+          final award = run.level.levelId == 100
+              ? 0
+              : progress.unlocked(run.level.levelId)
               ? progress.complete(
                   run.level,
                   event,
@@ -456,7 +527,7 @@ class MFlipGame extends FlameGame {
           sound.play(VaultSound.win);
           haptics.heavyWin();
         case LevelLost(:final reason):
-          progress.winStreakCount = 0;
+          progress.breakHeat(run.runId);
           result = (
             stars: 0,
             pairPoints: run.score,
@@ -556,6 +627,22 @@ class MFlipGame extends FlameGame {
       canvas.drawImageRect(room, _roomSource, _roomTarget, _roomPaint);
     }
     super.render(canvas);
+    final target = _run?.tutorialTarget;
+    if (target != null && target < _vaults.length) {
+      final vault = _vaults[target];
+      final center = size / 2 + vault.position + vault.size / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(center.x, center.y),
+            width: vault.size.x + 6,
+            height: vault.size.y + 6,
+          ),
+          const Radius.circular(8),
+        ),
+        _tutorialMarker,
+      );
+    }
     if (!hasLayout) return;
     final center = Offset(size.x / 2, size.y / 2);
     for (final burst in _bursts) {

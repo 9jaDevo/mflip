@@ -1,10 +1,11 @@
 import '../models/game_events.dart';
 import '../models/level_config.dart';
+import '../retention/retention_rules.dart';
 import '../scoring/economy_rules.dart';
 
-enum ChestState { locked, ready, claimed }
+export '../retention/retention_rules.dart' show Booster;
 
-enum Booster { flash, bossShield, wildcard }
+enum ChestState { locked, ready, claimed }
 
 typedef ChestReward = ({int coins, Booster booster, Duration unlimitedKeys});
 
@@ -23,6 +24,91 @@ final class SessionProgress {
   final _achievements = <String>{};
   int _highest = 1;
   int vaultKeys = 5;
+  DateTime? keyRegenSince;
+  int keyCapacity = 5;
+
+  void regenerateKeys(DateTime now, int capacity) {
+    keyCapacity = capacity;
+    final updated = refillElapsedKeys(
+      vaultKeys,
+      capacity,
+      keyRegenSince,
+      now.toUtc(),
+    );
+    vaultKeys = updated.keys;
+    keyRegenSince = updated.since;
+  }
+
+  bool unlimitedAt(DateTime now) => _keysUntil?.isAfter(now) ?? false;
+
+  void finishEnergy(
+    String attempt,
+    DateTime now, {
+    required bool won,
+    bool boss = false,
+    bool unlimited = false,
+  }) {
+    if (attempt.isEmpty || !_rewardIds.add('key-result:$attempt')) return;
+    if (won) {
+      if (boss) {
+        vaultKeys = keyCapacity;
+        keyRegenSince = null;
+      }
+    } else {
+      winStreakCount = 0;
+      if (!unlimited && !unlimitedAt(now) && vaultKeys > 0) {
+        vaultKeys--;
+        keyRegenSince ??= now.toUtc();
+      }
+    }
+  }
+
+  bool spendBooster(Booster booster, int price) {
+    final count = boosterCount(booster);
+    if (count > 0 && price != 0) {
+      _boosters[booster] = count - 1;
+      return true;
+    }
+    if (_coins < price) return false;
+    _coins -= price;
+    return true;
+  }
+
+  bool refillLocalKeys(int count, DateTime now) {
+    if (vaultKeys != 0 || unlimitedAt(now)) return false;
+    final price = count == 1 ? 150 : 500;
+    if (_coins < price) return false;
+    _coins -= price;
+    vaultKeys = count == 1 ? 1 : keyCapacity;
+    if (vaultKeys == keyCapacity) keyRegenSince = null;
+    return true;
+  }
+
+  bool grantLocalItem(String id, {Booster? booster, int keys = 0}) {
+    if (!_rewardIds.add('inventory:$id')) return true;
+    if (booster != null) _boosters[booster] = boosterCount(booster) + 1;
+    if (keys > 0) {
+      vaultKeys = (vaultKeys + keys).clamp(0, keyCapacity);
+      if (vaultKeys == keyCapacity) keyRegenSince = null;
+    }
+    return true;
+  }
+
+  int beginAttempt(int level, String attempt) {
+    final first = _rewardIds.add('attempt-level:$level');
+    if (first && stars(level) == 0) _rewardIds.add('first-attempt:$attempt');
+    return winStreakCount.clamp(0, 3);
+  }
+
+  void breakHeat(String attempt) {
+    winStreakCount = 0;
+    _rewardIds.remove('first-attempt:$attempt');
+  }
+
+  bool get tutorialStarted => _rewardIds.contains('tutorial:started');
+
+  void markTutorialStarted() => _rewardIds.add('tutorial:started');
+
   int winStreakCount = 0;
   Map<int, LevelRecord> get ranked => Map.unmodifiable(_ranked);
   Map<int, LevelRecord> get unranked => Map.unmodifiable(_assist);
@@ -120,6 +206,8 @@ final class SessionProgress {
   int flashPrice(int level, int pricedUses) =>
       level == 3 && !_rewardIds.contains('tutorial:flash:3')
       ? 0
+      : boosterCount(Booster.flash) > 0
+      ? 0
       : EconomyRules.flashCost(pricedUses);
 
   bool spendFlash(int level, int pricedUses, String useId) {
@@ -128,7 +216,10 @@ final class SessionProgress {
     final price = flashPrice(level, pricedUses);
     if (_coins < price) return false;
     _rewardIds.add(key);
-    if (price == 0) _rewardIds.add('tutorial:flash:3');
+    if (price == 0) {
+      if (level == 3 && _rewardIds.add('tutorial:flash:3')) return true;
+      _boosters[Booster.flash] = boosterCount(Booster.flash) - 1;
+    }
     _coins -= price;
     return true;
   }
@@ -169,7 +260,9 @@ final class SessionProgress {
       ranked: ranked,
     ));
     if (id == current && id < 20) _highest++;
-    winStreakCount++;
+    if (runId == null || _rewardIds.contains('first-attempt:$runId')) {
+      winStreakCount = (winStreakCount + 1).clamp(0, 3);
+    }
     _coins += award;
     return award;
   }

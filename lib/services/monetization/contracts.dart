@@ -32,7 +32,19 @@ enum PurchaseState {
   unavailable,
 }
 
-enum WalletAction { buyMagnet, freeSpin, passCheckIn }
+enum WalletAction {
+  buyMagnet,
+  freeSpin,
+  passCheckIn,
+  dailyLogin,
+  takeFlash,
+  takeMagnet,
+  takeShield,
+  takeWildcard,
+  takeExtraMoves,
+  takeKey,
+  takeFullKeys,
+}
 
 enum AdOutcome { unavailable, failed, dismissed, earnedCallback }
 

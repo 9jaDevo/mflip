@@ -1,7 +1,9 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { Ledger, spinReward } from '../ledger.mjs';
+import { Competition, replayDaily } from '../competition.mjs';
 import { admobEvent, revenueCatEvent } from '../providers.mjs';
 
 class MemoryTransactions {
@@ -198,4 +200,65 @@ test('provider adapters verify signatures and reject client or production events
   const microsSignature='&signature='+sign('sha256',Buffer.from(micros),privateKey).toString('base64url')+'&key_id=1';
   assert.equal((await admobEvent(micros+microsSignature,key)).time,start);
   await fails(admobEvent(query.replace('player','different')+suffix,key),403);
+});
+
+test('UTC daily login uses a server cursor, and day seven settles once', async () => {
+  let now = start;
+  const ledger = new Ledger(new MemoryTransactions(), { clock: () => now });
+  for (const [index, coins] of [50,75,100,125,150,200,600].entries()) {
+    now = start + index * day;
+    assert.equal((await ledger.action('player','dailyLogin',op(index))).coins,coins);
+    await fails(ledger.action('player','dailyLogin',op(index+20)),409);
+  }
+  const wallet=await ledger.wallet('player');
+  assert.equal(wallet.promoCoins,1300);
+  assert.equal(wallet.boosters.flash,2);
+  assert.equal(wallet.boosters.wildcard,1);
+  now -= 2*day;
+  await fails(ledger.action('player','dailyLogin',op(45)),409);
+  const moved=await ledger.action('player','takeFlash',op(50));
+  assert.equal(moved.wallet.boosters.flash,1);
+  assert.equal((await ledger.action('player','takeFlash',op(50))).wallet.boosters.flash,1);
+  const paid=await ledger.action('player','takeMagnet',op(51));
+  assert.equal(paid.wallet.promoCoins,1080);
+});
+
+test('daily challenge rejects ineligible, forged and unranked records', async () => {
+  const store = new MemoryTransactions();
+  let now = start;
+  const ledger = new Ledger(store,{clock:()=>now});
+  const competition = new Competition(store,ledger,()=>now);
+  const ticket = await competition.begin('player');
+  now += 18000;
+  await fails(competition.submit('player',{id:ticket.id,assist:true,taps:[]}),400);
+  await fails(competition.submit('stranger',{id:ticket.id,assist:false,taps:[]}),400);
+  await fails(competition.submit('player',{id:ticket.id,assist:false,taps:[0,0]}),400);
+  assert.throws(()=>replayDaily(ticket.date,[],0),{status:400});
+  assert.deepEqual(await competition.scores('player','weekly'),[]);
+  assert.equal((await ledger.wallet('player')).promoCoins,0);
+});
+
+test('Dart daily replays settle all three variants and fill weekly cohorts of 30', async () => {
+  const fixtures = JSON.parse(readFileSync(new URL('./daily-replays.json', import.meta.url)));
+  for (const {date,taps,rotation} of fixtures) {
+    const start = Date.parse(date+'T12:00:00Z');
+    let now = start;
+    const store = new MemoryTransactions();
+    const ledger = new Ledger(store,{clock:()=>now});
+    const service = new Competition(store,ledger,()=>now);
+    const count = rotation === 0 ? 31 : 1;
+    const tickets=await Promise.all(Array.from({length:count},(_,i)=>service.begin('player'+i)));
+    now += 20000;
+    for (const [i,ticket] of tickets.entries()) {
+      const uid='player'+i;
+      const result=await service.submit(uid,{id:ticket.id,taps,assist:false});
+      assert.equal(result.crown,date);
+      assert.equal(result.coins,300);
+      assert.deepEqual(await service.submit(uid,{id:ticket.id,taps,assist:false}),result);
+      assert.equal((await ledger.wallet(uid)).promoCoins,300);
+    }
+    assert.equal((await service.scores('player0','cohort')).length,Math.min(count,30));
+    if (count===31) assert.equal((await service.scores('player30','cohort')).length,1);
+    assert.equal((await service.scores('player0','weekly')).length,count);
+  }
 });
