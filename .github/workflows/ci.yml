@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in sync with the SDK used to resolve pubspec.lock.
+  FLUTTER_VERSION: '3.38.5'
+
+jobs:
+  analyze-and-test:
+    name: Analyze & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: flutter pub get
+        run: flutter pub get --enforce-lockfile
+
+      - name: Engine boundary (allowlist checker)
+        run: dart run tool/check_engine_boundary.dart
+
+      - name: flutter analyze
+        run: flutter analyze --fatal-infos --fatal-warnings
+
+      - name: flutter test
+        run: flutter test

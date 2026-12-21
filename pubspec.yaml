@@ -1,0 +1,48 @@
+name: mflip
+description: "mFlip - a 2.5D mystery-box and vault matching puzzle game."
+publish_to: 'none'
+
+# Android: versionName = 0.1.0, versionCode = 1.
+# iOS: CFBundleShortVersionString = 0.1.0, CFBundleVersion = 1.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.10.4
+  flutter: ">=3.38.5"
+
+# Versions are the newest that resolve against Flutter 3.38.5 / Dart 3.10.4.
+# Newer releases exist (`flutter pub outdated`) but need a newer Flutter SDK.
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Presentation & juice layer (lib/game/)
+  flame: ^1.35.1
+  rive: ^0.14.11
+  audioplayers: ^6.7.1
+
+  # Flutter feature UI & state (lib/features/)
+  flutter_riverpod: ^3.3.2
+
+  # Persistence & sync (lib/data/)
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.5
+
+  # Pure Dart, allowed inside lib/engine/ (see lib/engine/engine_boundary.dart)
+  crypto: ^3.0.8
+  equatable: ^3.0.0
+
+dev_dependencies:
+  analyzer: ^8.4.1
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/rive/
+    - assets/audio/
+    - assets/levels/
+    - assets/images/
