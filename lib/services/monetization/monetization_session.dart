@@ -29,6 +29,7 @@ final class MonetizationSession {
       saves.transactions.putIfAbsent('device', saves.newRunId) as String;
   ApplyContinue? applyContinue;
   ApplyContinue? applyKey;
+  void Function(int coins)? onCampaignCoinsEarned;
   bool _busy = false;
   bool get supportsVerifiedAds =>
       wallet != null && ads.verifiedRewardUnit != null;
@@ -216,7 +217,10 @@ final class MonetizationSession {
         }
       } else if (pending['placement'] == RewardPlacement.doubleClear.name &&
           attempt != null) {
-        saves.progress.settleDoubleClear(attempt, pending['coins'] as int);
+        final coins = pending['coins'] as int;
+        if (saves.progress.settleDoubleClear(attempt, coins)) {
+          onCampaignCoinsEarned?.call(coins);
+        }
       }
     }
     saves.transactions.remove('reward');

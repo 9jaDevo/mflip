@@ -1,10 +1,22 @@
 package com.mflip.game
 
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var eventChannel: MethodChannel? = null
+    private var eventLink: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            eventLink = intent.dataString
+            eventChannel?.invokeMethod("available", null)
+        }
+    }
+
     private var pending: MethodChannel.Result? = null
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
@@ -17,6 +29,16 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PlatformGames(this).register(flutterEngine.dartExecutor.binaryMessenger)
+        if (intent.action == Intent.ACTION_VIEW) eventLink = intent.dataString
+        eventChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mflip/events")
+        eventChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "take") {
+                val link = eventLink
+                eventLink = null
+                result.success(link)
+            } else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mflip/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

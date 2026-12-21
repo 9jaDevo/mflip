@@ -79,19 +79,27 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
       wallet = null;
       prices.clear();
     });
-    final catalog = service?.catalog;
-    if (owner != null && catalog != null) {
+    final session = service;
+    final account = owner;
+    final catalog = session?.catalog;
+    if (account != null && session != null) {
       try {
-        await service!.refresh();
+        await session.refresh();
         if (!mounted) return;
-        wallet = service!.authoritative.value;
-        final offers = await catalog
-            .offerings(owner!)
-            .timeout(const Duration(seconds: 15));
-        if (!mounted) return;
-        for (final offer in offers) {
-          if (offer.price.trim().isNotEmpty) {
-            prices[offer.product] = offer.price;
+        if (session.uid == account) {
+          wallet = session.authoritative.value;
+          if (catalog != null) {
+            final offers = await catalog
+                .offerings(account)
+                .timeout(const Duration(seconds: 15));
+            if (!mounted) return;
+            if (session.uid == account) {
+              for (final offer in offers) {
+                if (offer.price.trim().isNotEmpty) {
+                  prices[offer.product] = offer.price;
+                }
+              }
+            }
           }
         }
       } on Exception {
@@ -100,7 +108,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() => loading = false);
-    if (restore && online) {
+    if (restore && online && catalog != null) {
       await checkout(null);
     } else if (pending != null && online) {
       await check();
@@ -157,14 +165,15 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
 
   Future<void> checkout(ShopProduct? sku) async {
     final session = service;
+    final catalog = session?.catalog;
     if (busy ||
         !online ||
         loading ||
         session == null ||
+        catalog == null ||
         (sku != null && pending != null)) {
       return;
     }
-    final catalog = session.catalog!;
     poll?.cancel();
     setState(() {
       busy = true;
@@ -491,7 +500,9 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
   }
 
   Widget restoreButton() => TextButton(
-    onPressed: busy || loading || !online ? null : () => checkout(null),
+    onPressed: busy || loading || !online || service?.catalog == null
+        ? null
+        : () => checkout(null),
     child: const Text('Restore Purchases', style: TextStyle(color: gold)),
   );
 

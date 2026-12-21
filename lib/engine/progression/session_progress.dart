@@ -113,6 +113,7 @@ final class SessionProgress {
   Map<int, LevelRecord> get ranked => Map.unmodifiable(_ranked);
   Map<int, LevelRecord> get unranked => Map.unmodifiable(_assist);
   Set<int> get claimedChests => Set.unmodifiable(_claims);
+  bool unlockAchievement(String id) => _achievements.add(id);
   Set<String> get achievements => Set.unmodifiable(_achievements);
   Set<String> get settledRewards => Set.unmodifiable(_rewardIds);
 

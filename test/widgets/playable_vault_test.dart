@@ -1,7 +1,9 @@
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mflip/app.dart';
 import 'package:mflip/data/local/save_session.dart';
 import 'package:mflip/engine/fsm/game_state_machine.dart';
 import 'package:mflip/engine/models/game_events.dart';
@@ -96,6 +98,59 @@ void _resolvePicks(MFlipGame game, int a, int b) {
 }
 
 void main() {
+  testWidgets(
+    'external route and app focus independently preserve timer and locked cue',
+    (tester) async {
+      const channel = MethodChannel('mflip/events');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? link;
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        final value = link;
+        link = null;
+        return value;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.runAsync(() async {
+        await tester.pumpWidget(const ProviderScope(child: MFlipApp()));
+      });
+      final game = tester.widget<GameWidget<MFlipGame>>(_boardWidget).game!;
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        if (tester.widget<FilledButton>(_enter).onPressed != null) break;
+      }
+      await tester.tap(_enter);
+      await tester.pump();
+      game.update(3.1);
+      game.pick(0);
+      final run = game.run!;
+      expect(run.isInputLocked, isTrue);
+      final remaining = run.timeRemaining;
+      link = 'mflip://event/chapter-launch';
+      final delivery = messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('available'),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+      await delivery;
+      await tester.pump(const Duration(seconds: 2));
+      expect(run.timeRemaining, remaining);
+      expect(run.isInputLocked, isTrue);
+      await tester.tap(find.byType(BackButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      game.update(.2);
+      expect(run.phase, GamePhase.awaitingSecondPick);
+      expect(run.timeRemaining!, lessThan(remaining!));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('fresh save boots into the guided Level 1 run', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);

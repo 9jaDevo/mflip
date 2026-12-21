@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { creditEarnedCoins } from './ledger.mjs';
 import { SettlementError } from './ledger.mjs';
+import { activeTitles } from './seasonal.mjs';
 
 export const leagueTiers = Object.freeze(['bronze', 'silver', 'gold', 'sapphire', 'diamond']);
 const stamp = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -97,13 +99,41 @@ export class Competition {
       const free = await tx.get('daily:' + uid + ':freeSpin:' + date);
       const extra = await tx.get('rewardQuota:' + uid + ':spin:' + date);
       const seat = await tx.get('leagueSeat:' + week(now) + ':' + uid);
+      const priorWeek = week(now - 7 * dayMs);
+      const priorSeat = await tx.get('leagueSeat:' + priorWeek + ':' + uid);
+      const previous = priorSeat
+        ? await tx.get('cohort:' + priorWeek + ':' + priorSeat.tier + ':' + priorSeat.group)
+        : null;
+      const previousIndex = previous?.players.findIndex(row => row.uid === uid) ?? -1;
+      const wallet = await tx.get('wallet:' + uid);
+      const titles = await tx.get('seasonalTitles:' + uid);
       const crown = await tx.get('dailyCrown:' + uid + ':' + date);
       return {
+        serverNow: now, titles: activeTitles(titles?.awards, now),
+        bestLoginStreak: login?.best ?? login?.streak ?? 0,
+        earnedCoins: wallet?.earnedCoins ?? 0,
+        placement: previousIndex < 0 ? null : previousIndex + 1,
+        promoted: seat?.promoted === true,
         date, claimed, tier: seat?.tier ?? null, crown: crown?.coins ?? null,
         streak: claimed ? login.streak : login?.day === stamp(now - dayMs) ? login.streak % 7 + 1 : 1,
         free: free ? free.result ?? {} : null, extra: extra ? extra.reward ?? {} : null,
         player: createHash('sha256').update(uid).digest('hex').slice(0, 16),
       };
+    });
+  }
+
+  // Trusted submission workers can use this record after a QA weekly rollup.
+  // The caller cannot supply score, platform player ID, or a proof flag.
+  async verifiedWeeklyStat(uid, period) {
+    const now = this.clock();
+    if (period !== week(now - 7 * dayMs)) return null;
+    return this.store.run(async tx => {
+      const board = await tx.get('board:weekly:' + period);
+      const player = board?.players.find(row => row.uid === uid);
+      return player ? {
+        playerUid: uid, settlementId: 'weekly:' + period + ':' + uid,
+        stat: 'weeklyScore', value: player.score,
+      } : null;
     });
   }
 
@@ -167,7 +197,7 @@ export class Competition {
           .sort((a, b) => b.score - a.score || a.elapsedMs - b.elapsedMs || a.uid.localeCompare(b.uid)).slice(0, limit);
       };
       const reward = { id, ...result, coins: [150, 225, 300][result.stars - 1], crown: date };
-      wallet.promoCoins += reward.coins;
+      creditEarnedCoins(wallet, reward.coins);
       this.ledger.writeWallet(tx, uid, wallet);
       tx.set(claim, reward);
       tx.set(weeklyKey, { players: update(weekly?.players ?? [], 50) });
@@ -175,7 +205,7 @@ export class Competition {
       tx.set(playerKey, { players: update(best?.players ?? [], 1) });
       tx.set(prefix + group, { players: update(cohort?.players ?? [], 30) });
       if (!seat) {
-        tx.set(seatKey, { group, tier });
+        tx.set(seatKey, { group, tier, promoted: priorSeat != null && tier !== priorSeat.tier });
         tx.set(prefix + 'head', { group: Math.max(group, head?.group ?? 0) });
       }
       return reward;

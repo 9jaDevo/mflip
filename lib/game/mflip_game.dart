@@ -113,6 +113,8 @@ class MFlipGame extends FlameGame {
   int get coins => progress.coins;
   RunResult? result;
   VoidCallback? onChanged;
+  void Function(GameStateMachine run, GameEvent event, int earned)?
+  onAchievementEvent;
   void Function(Map<String, Object?>? checkpoint, bool settled)? onCheckpoint;
   void _checkpoint() {
     final run = _run;
@@ -427,6 +429,7 @@ class MFlipGame extends FlameGame {
     if (events.isEmpty) return;
     final run = _run!;
     for (final event in events) {
+      var earned = 0;
       switch (event) {
         case LevelInitialized(:final snapshot):
           reconcileAllVisualsFromBoardModel(snapshot);
@@ -463,6 +466,7 @@ class MFlipGame extends FlameGame {
             runId: run.runId.isEmpty ? null : run.runId,
             levelId: run.level.levelId,
           );
+          earned = _goldGranted;
           _showGoldCoins = _goldGranted > 0;
           _goldEffect = 1.35;
         case PairMismatched(:final slotA, :final slotB, :final cue):
@@ -486,6 +490,8 @@ class MFlipGame extends FlameGame {
           }
         case BossSwapExecuted() || FrostApplied():
           // The ordered reconciliation event applies the new snapshot.
+          break;
+        case ChainsReleased():
           break;
         case FrostCracked():
           haptics.lightTap();
@@ -522,6 +528,7 @@ class MFlipGame extends FlameGame {
                   elapsed: run.elapsedTime,
                 )
               : event.coins; // Standalone encounter fixture outside campaign.
+          earned = award;
           doubleEligibleCoins = first && !run.level.isBoss ? award : 0;
           result = (
             stars: stars,
@@ -549,6 +556,7 @@ class MFlipGame extends FlameGame {
           _cue = null;
           sound.play(VaultSound.loss);
       }
+      onAchievementEvent?.call(run, event, earned);
     }
     if (result != null) run.showSummary();
     _checkpoint();

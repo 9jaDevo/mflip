@@ -4,12 +4,39 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+  private var eventChannel: FlutterMethodChannel?
+  private var pendingEvent: String?
+
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    guard url.scheme == "mflip" else {
+      return super.application(app, open: url, options: options)
+    }
+    pendingEvent = url.absoluteString
+    eventChannel?.invokeMethod("available", arguments: nil)
+    return true
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
     if let controller = window?.rootViewController as? FlutterViewController {
+      pendingEvent = (launchOptions?[.url] as? URL)?.absoluteString
+      eventChannel = FlutterMethodChannel(name: "mflip/events", binaryMessenger: controller.binaryMessenger)
+      eventChannel?.setMethodCallHandler { [weak self] call, result in
+        guard call.method == "take" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let link = self?.pendingEvent
+        self?.pendingEvent = nil
+        result(link)
+      }
       let center = UNUserNotificationCenter.current()
       FlutterMethodChannel(name: "mflip/reminders", binaryMessenger: controller.binaryMessenger)
         .setMethodCallHandler { call, result in

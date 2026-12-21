@@ -54,6 +54,19 @@ final class SoundEngine {
   Future<void> _pending = Future.value();
   bool _disposed = false;
   bool _muted = false;
+  bool _suspended = false;
+
+  void setSuspended(bool value) {
+    _suspended = value;
+    if (value) {
+      _request++;
+      _queue(() async {
+        await _player?.stop();
+        await _fanfare?.stop();
+      });
+    }
+  }
+
   int _request = 0;
 
   void prepare() {
@@ -74,13 +87,13 @@ final class SoundEngine {
   }
 
   void play(VaultSound sound, {int combo = 1}) {
-    if (_disposed || _muted) return;
+    if (_disposed || _muted || _suspended) return;
     if (sound == VaultSound.win || sound == VaultSound.warning) {
       _queue(() async {
-        if (_disposed || _muted) return;
+        if (_disposed || _muted || _suspended) return;
         final fanfare = _fanfare ??= AudioPlayer();
         await fanfare.stop();
-        if (_disposed || _muted) return;
+        if (_disposed || _muted || _suspended) return;
         await fanfare.play(
           BytesSource(_sounds[sound]!, mimeType: 'audio/wav'),
           volume: .55,
@@ -93,10 +106,10 @@ final class SoundEngine {
         ? _matches[(combo - 1).clamp(0, _matches.length - 1)]
         : _sounds[sound]!;
     _queue(() async {
-      if (_disposed || _muted || request != _request) return;
+      if (_disposed || _muted || _suspended || request != _request) return;
       final player = _player ??= AudioPlayer();
       await player.stop();
-      if (_disposed || _muted || request != _request) return;
+      if (_disposed || _muted || _suspended || request != _request) return;
       await player.play(BytesSource(bytes, mimeType: 'audio/wav'), volume: .55);
     });
   }

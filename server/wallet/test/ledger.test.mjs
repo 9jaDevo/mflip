@@ -280,3 +280,13 @@ test('retention view reflects only this player’s settled prizes on the server 
   assert.equal((await competition.status('one')).claimed,false);
   assert.equal((await competition.status('one')).free,null);
 });
+
+test('server title contract enforces the award window and humor preference', async () => {
+  const { seasonalTitle, activeTitles } = await import('../seasonal.mjs');
+  const award = seasonalTitle('monthlySovereign', start);
+  const clown = seasonalTitle('clown', start);
+  assert.equal(award.expiresAt - start, 30 * day);
+  assert.equal(clown.expiresAt - start, 7 * day);
+  assert.equal(seasonalTitle('clown', start, { humorousTitles: false }), null);
+  assert.deepEqual(activeTitles([award, clown, {...award, expiresAt: start+99*day}], start+7*day), [award]);
+});

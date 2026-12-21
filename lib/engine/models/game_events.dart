@@ -135,3 +135,8 @@ final class FrostCracked extends GameEvent {
 final class CobaltCatacombsUnlocked extends GameEvent {
   const CobaltCatacombsUnlocked();
 }
+
+final class ChainsReleased extends GameEvent {
+  const ChainsReleased(this.count);
+  final int count;
+}

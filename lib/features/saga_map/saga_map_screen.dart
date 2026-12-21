@@ -15,10 +15,12 @@ class SagaMapScreen extends StatefulWidget {
     required this.levels,
     this.onClaim,
     this.onShop,
+    this.onChestAward,
     this.status,
   });
   final Widget? status;
   final VoidCallback? onShop;
+  final ValueChanged<int>? onChestAward;
   final SessionProgress progress;
   final List<LevelConfig> levels;
   final Future<void> Function()? onClaim;
@@ -66,6 +68,7 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
   Future<void> _claim(int id) async {
     final reward = progress.claim(id, DateTime.now());
     if (reward == null) return;
+    widget.onChestAward?.call(reward.coins);
     setState(() {});
     await widget.onClaim?.call();
     if (!mounted) return;

@@ -87,6 +87,14 @@ final class GameStateMachine {
   final int seed;
   final _dailyTaps = <int>[];
   List<int> get dailyTaps => List.unmodifiable(_dailyTaps);
+  int _misses = 0, _otherBoosters = 0, _bossSwaps = 0, _shieldsUsed = 0;
+  bool _completeEvidence = true;
+  bool get completeEvidence => _completeEvidence;
+  int get misses => _misses;
+  int get boosterUses => _flashUses + _otherBoosters + _shieldsUsed;
+  int get bossSwaps => _bossSwaps;
+  bool get usedShield => _shieldsUsed > 0;
+
   int _flashUses = 0;
   int _pricedFlashUses = 0;
   bool _continued = false;
@@ -107,6 +115,7 @@ final class GameStateMachine {
   bool continueAfterLoss() {
     if (!canContinue) return false;
     _continued = true;
+    _otherBoosters++;
     _loss = null;
     _movesRemaining += EconomyRules.continueMoves;
     final time = _timeRemaining;
@@ -160,6 +169,13 @@ final class GameStateMachine {
       'swapTargets': _swapTargets,
       'goldCoins': _goldCoins,
       'flashUsesThisLevel': _flashUses,
+      'achievementRun': [
+        _misses,
+        _otherBoosters,
+        _bossSwaps,
+        _shieldsUsed,
+        _completeEvidence ? 1 : 0,
+      ],
       'pricedFlashUses': _pricedFlashUses,
       'continued': _continued,
       'loss': _loss?.name,
@@ -238,6 +254,17 @@ final class GameStateMachine {
     );
     run._goldCoins = data['goldCoins'] as int;
     run._flashUses = data['flashUsesThisLevel'] as int;
+    final evidence = data['achievementRun'];
+    run._completeEvidence = false;
+    if (evidence is List &&
+        evidence.length == 5 &&
+        evidence.every((v) => v is int && v >= 0)) {
+      run._misses = evidence[0] as int;
+      run._otherBoosters = evidence[1] as int;
+      run._bossSwaps = evidence[2] as int;
+      run._shieldsUsed = evidence[3] as int;
+      run._completeEvidence = evidence[4] == 1;
+    }
     run._pricedFlashUses = (data['pricedFlashUses'] as int?) ?? 0;
     run._heat = ((data['heat'] as int?) ?? 0).clamp(0, 3);
     run._shield = ((data['shield'] as int?) ?? 0).clamp(0, 2);
@@ -338,6 +365,7 @@ final class GameStateMachine {
     if (!canShield) return false;
     _freeShield = false;
     _shield = 2;
+    _shieldsUsed++;
     _freeze = const Duration(seconds: 15);
     return true;
   }
@@ -371,19 +399,27 @@ final class GameStateMachine {
     _board = _board.reveal(pair.first).reveal(pair.last).matchRevealedPair();
   }
 
+  int get _chainCount => _board.slots
+      .where((slot) => slot.modifier == SlotModifier.chained)
+      .length;
+
   bool get canMagnet =>
       _phase == GamePhase.awaitingFirstPick && _boosterPair() != null;
 
   List<GameEvent> useMagnet() {
     if (!canMagnet) return const [];
+    _otherBoosters++;
     final pair = _boosterPair()!;
+    final chains = _chainCount;
     _matchHidden(pair);
+    final released = chains - _chainCount;
     _comboStreak++;
     if (_comboStreak > _maxCombo) _maxCombo = _comboStreak;
     final points = ScoreCalculator.pairPoints(_comboStreak);
     _score += points;
     return [
       PairMatched(pair.first, pair.last, _comboStreak, points),
+      if (released > 0) ChainsReleased(released),
       BoardReconcileRequired(_board),
       ..._finishTurn(advanceBoss: false),
     ];
@@ -407,6 +443,7 @@ final class GameStateMachine {
 
   bool armWildcard() {
     if (!canWildcard) return false;
+    _otherBoosters++;
     final relic = _board.slots
         .firstWhere(
           (slot) =>
@@ -589,6 +626,7 @@ final class GameStateMachine {
     _resolveWildcard(slotA, slotB);
     if (_board.slots[slotA].relicId != _board.slots[slotB].relicId) {
       _comboStreak = 0;
+      _misses++;
       final hold = _beginAnimation(GamePhase.resolvingPair, _mismatchDuration);
       return [PairMismatched(slotA, slotB, hold)];
     }
@@ -601,13 +639,16 @@ final class GameStateMachine {
       _movesRemaining += reward.moves;
       _goldCoins = reward.coins;
     }
+    final chains = _chainCount;
     _board = _board.matchRevealedPair();
+    final released = chains - _chainCount;
     _comboStreak++;
     if (_comboStreak > _maxCombo) _maxCombo = _comboStreak;
     final points = ScoreCalculator.pairPoints(_comboStreak);
     _score += points;
     return [
       PairMatched(slotA, slotB, _comboStreak, points),
+      if (released > 0) ChainsReleased(released),
       ?reward,
       if (boss?.shieldBreak == true && points >= 200) const BossShieldBroken(),
       ..._finishTurn(),
@@ -643,6 +684,7 @@ final class GameStateMachine {
     if (!_swapAnimating || !_consume(GamePhase.bossTurn, cue)) return const [];
     final targets = _swapTargets;
     _board = _board.rotateFaceDown(targets);
+    if (boss != null) _bossSwaps++;
     _swapTargets = const [];
     _swapAnimating = false;
     _phase = GamePhase.awaitingFirstPick;

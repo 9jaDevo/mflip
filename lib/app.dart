@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/local/save_session.dart';
 import 'engine/progression/session_progress.dart';
+import 'features/events/event_route.dart';
 import 'features/gameplay/gameplay_screen.dart';
 import 'game/mflip_palette.dart';
 import 'services/monetization/monetization_session.dart';
+
+final _eventRoutes = Provider((ref) => RouteObserver<ModalRoute<dynamic>>());
 
 final sessionProvider = Provider((ref) => SessionProgress());
 
@@ -14,26 +20,72 @@ final sessionProvider = Provider((ref) => SessionProgress());
 ///
 /// Expects to be mounted under a `ProviderScope` (see `main.dart`).
 /// Opens the Sunlit Crypt gameplay screen.
-class MFlipApp extends ConsumerWidget {
+class MFlipApp extends ConsumerStatefulWidget {
   const MFlipApp({super.key, this.saves, this.monetization});
   final MonetizationSession? monetization;
   final SaveSession? saves;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MFlipApp> createState() => _MFlipAppState();
+}
+
+class _MFlipAppState extends ConsumerState<MFlipApp> {
+  static const _channel = MethodChannel('mflip/events');
+  final _navigator = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'available') await _openEvent();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openEvent());
+  }
+
+  Future<void> _openEvent() async {
+    try {
+      final link = await _channel.invokeMethod<String>('take');
+      if (!mounted || link == null) return;
+      final event = PromotionalEvent.parse(link);
+      if (event != null) {
+        unawaited(
+          _navigator.currentState?.push(
+            promotionalRoute(RouteSettings(name: link), event),
+          ),
+        );
+      }
+    } on MissingPluginException {
+      // Platforms without a native link adapter can still play locally.
+    } on PlatformException {
+      // Invalid platform requests do not change the current screen.
+    }
+  }
+
+  @override
+  void dispose() {
+    _channel.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eventRoutes = ref.watch(_eventRoutes);
     return MaterialApp(
       title: 'mFlip',
+      navigatorKey: _navigator,
+      navigatorObservers: [eventRoutes],
+      home: GameplayScreen(
+        progress: widget.saves?.progress ?? ref.watch(sessionProvider),
+        saves: widget.saves,
+        monetization: widget.monetization,
+        routeObserver: eventRoutes,
+      ),
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         colorSchemeSeed: MFlipPalette.accent,
         scaffoldBackgroundColor: MFlipPalette.letterbox,
-      ),
-      home: GameplayScreen(
-        progress: saves?.progress ?? ref.watch(sessionProvider),
-        saves: saves,
-        monetization: monetization,
       ),
     );
   }

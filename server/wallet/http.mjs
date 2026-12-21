@@ -122,4 +122,5 @@ const server = createServer(async (req, res) => {
     reply(res, status, { error: status === 503 ? 'temporarily unavailable' : error.message });
   }
 });
-server.listen(Number(env.PORT ?? 8787), local ? '127.0.0.1' : '0.0.0.0');
+const loopback = local || env.MFLIP_QA_LOOPBACK_ONLY === 'true';
+server.listen(Number(env.PORT ?? 8787), loopback ? '127.0.0.1' : '0.0.0.0');

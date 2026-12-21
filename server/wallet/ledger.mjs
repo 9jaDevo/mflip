@@ -38,9 +38,13 @@ export function spinReward(roll) {
   if (roll < 95) return { booster: 'flash' };
   return { coins: 250 };
 }
+export function creditEarnedCoins(wallet, coins) {
+  wallet.promoCoins += coins;
+  wallet.earnedCoins = (wallet.earnedCoins ?? 0) + coins;
+}
 function giveSpin(wallet, roll) {
   const grant = spinReward(roll);
-  if (grant.coins) wallet.promoCoins += grant.coins;
+  if (grant.coins) creditEarnedCoins(wallet, grant.coins);
   if (grant.booster) addBooster(wallet, grant.booster, 1);
   return grant;
 }
@@ -76,12 +80,13 @@ export class Ledger {
     return this.store.run(async (tx) => {
       const now = this.clock();
       const wallet = await tx.get(walletKey(uid)) ?? fresh();
-      const owned = [];
-      for (const product of Object.keys(products).filter(id => products[id].permanent)) {
-        if ((await tx.get('permanent:' + uid + ':' + product))?.active) owned.push(product);
-      }
-      const daily = await tx.get('daily:' + uid + ':passCheckIn:' + day(now));
-      const period = wallet.pass && await tx.get('passClaims:' + uid + ':' + wallet.pass.key);
+      const permanent = Object.keys(products).filter(id => products[id].permanent);
+      const [ownership, daily, period] = await Promise.all([
+        Promise.all(permanent.map(product => tx.get('permanent:' + uid + ':' + product))),
+        tx.get('daily:' + uid + ':passCheckIn:' + day(now)),
+        wallet.pass && tx.get('passClaims:' + uid + ':' + wallet.pass.key),
+      ]);
+      const owned = permanent.filter((_, index) => ownership[index]?.active);
       return {
         ...view(wallet, now), owned, passExpired: !passActive(wallet, now) && wallet.latestPassPeriod != null,
         claimedToday: !!daily, periodCoins: period?.coins ?? 0,
@@ -218,19 +223,19 @@ export class Ledger {
           const yesterday = day(now - 86400000);
           const streak = previous?.day === yesterday ? previous.streak % 7 + 1 : 1;
           const coins = [50, 75, 100, 125, 150, 200, 600][streak - 1];
-          wallet.promoCoins += coins;
+          creditEarnedCoins(wallet, coins);
           if (streak === 7) {
             addBooster(wallet, 'flash', 2);
             addBooster(wallet, 'wildcard', 1);
           }
-          tx.set(cursorKey, { day: today, streak });
+          tx.set(cursorKey, { day: today, streak, best: Math.max(previous?.best ?? previous?.streak ?? 0, streak) });
           result = { coins, streak };
         } else {
           requireCondition(passActive(wallet, now), 409, 'vault pass inactive');
           const periodKey = 'passClaims:' + uid + ':' + wallet.pass.key;
           const period = await tx.get(periodKey) ?? { coins: 0 };
           requireCondition(period.coins < 3000, 409, 'subscription period cap');
-          wallet.promoCoins += 100;
+          creditEarnedCoins(wallet, 100);
           tx.set(periodKey, { coins: period.coins + 100 });
           result = { coins: 100 };
         }

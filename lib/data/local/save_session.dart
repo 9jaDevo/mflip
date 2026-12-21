@@ -96,7 +96,7 @@ final class SaveSession {
   /// changed. Merge into the live state so a delayed response cannot roll back
   /// gameplay, a chest claim, or the local active run.
   Future<void> sync({bool refresh = false}) {
-    if (cloud == null) return Future.value();
+    if (cloud == null || waitingForRecovery) return Future.value();
     _syncRequested = true;
     if (refresh) _lastUploaded = null;
     return _sync ??= _drain().whenComplete(() => _sync = null);
@@ -132,6 +132,41 @@ final class SaveSession {
         // The next save, foreground transition, or retry can reconnect.
         return;
       }
+    }
+  }
+
+  bool _recovering = false;
+  bool get waitingForRecovery =>
+      const bool.fromEnvironment('MFLIP_PLATFORM_RECOVERY_QA') &&
+      identity == null &&
+      transactions['platformRecoveryDeclined'] != true;
+
+  Future<void> continueAsGuest() async {
+    if (!waitingForRecovery || _recovering) return;
+    transactions['platformRecoveryDeclined'] = true;
+    await persist();
+    await sync(refresh: true);
+  }
+
+  bool get canRecoverPlatformAccount =>
+      waitingForRecovery &&
+      !_recovering &&
+      progress.stars(1) == 0 &&
+      cloud?.auth is PlatformRecoveryAuth;
+
+  Future<void> recoverPlatformAccount(String code) async {
+    if (!canRecoverPlatformAccount) {
+      throw StateError('Recovery requires an unused local account');
+    }
+    _recovering = true;
+    try {
+      identity = await (cloud!.auth as PlatformRecoveryAuth).recoverPlayGames(
+        code,
+      );
+      await persist();
+      await sync(refresh: true);
+    } finally {
+      _recovering = false;
     }
   }
 

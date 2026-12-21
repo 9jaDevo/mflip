@@ -28,6 +28,8 @@ android {
 
     defaultConfig {
         applicationId = "com.mflip.game"
+        resValue("string", "mflip_pgs_project", providers.gradleProperty("mflipPgsProjectId").orElse("").get())
+        resValue("string", "mflip_pgs_web_client", providers.gradleProperty("mflipPgsWebClientId").orElse("").get())
         manifestPlaceholders["mflipAdMobAppId"] = providers.gradleProperty("mflipQaAdMobAppId")
             .getOrElse("ca-app-pub-3940256099942544~3347511713")
         minSdk = 24
@@ -66,4 +68,8 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    implementation("com.google.android.gms:play-services-games-v2:21.0.0")
 }

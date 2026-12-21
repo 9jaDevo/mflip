@@ -94,6 +94,7 @@ void main() {
     WidgetTester tester, {
     bool loading = false,
     int coins = 500,
+    bool withCatalog = true,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360, 800);
@@ -104,7 +105,7 @@ void main() {
       saves,
       ads: AdMobService(enabled: false, ios: false),
       wallet: store,
-      catalog: store,
+      catalog: withCatalog ? store : null,
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -117,6 +118,31 @@ void main() {
     }
     await tester.pumpAndSettle();
   }
+
+  testWidgets('verified wallet and ownership remain visible without offers', (
+    tester,
+  ) async {
+    store
+      ..status = ReceiptState.verified
+      ..restores = 1
+      ..active = true
+      ..claimed = true;
+    await show(tester, withCatalog: false);
+
+    expect(find.text('Store unavailable'), findsOneWidget);
+    expect(find.textContaining('500 paid + 100 reward coins'), findsOneWidget);
+    expect(find.text('Owned'), findsOneWidget);
+    expect(find.text('ACTIVE'), findsOneWidget);
+    expect(find.text('Claimed today'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'Restore Purchases'),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
 
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);

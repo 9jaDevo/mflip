@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../data/models/mflip_save_data.dart';
+import '../../features/profile/seasonal_titles.dart';
 import 'contracts.dart';
 
 abstract interface class WalletGateway {
@@ -49,8 +50,19 @@ abstract interface class CompetitionGateway {
 final class RetentionStatus {
   RetentionStatus(Json json)
     : date = DateTime.parse('${json['date']}T00:00:00Z'),
+      serverNow = json['serverNow'] is int
+          ? DateTime.fromMillisecondsSinceEpoch(
+              json['serverNow'] as int,
+              isUtc: true,
+            )
+          : null,
+      titles = parseSeasonalAwards(json['titles']),
       claimed = json['claimed'] as bool,
+      earnedCoins = json['earnedCoins'] as int? ?? 0,
+      placement = json['placement'] as int?,
+      promoted = json['promoted'] as bool? ?? false,
       day = json['streak'] as int,
+      bestLoginStreak = json['bestLoginStreak'] as int? ?? 0,
       player = json['player'] as String,
       tier = json['tier'] as String?,
       crown = json['crown'] as int?,
@@ -64,9 +76,13 @@ final class RetentionStatus {
   }
 
   final DateTime date;
+  final DateTime? serverNow;
+  final List<SeasonalAward> titles;
   final String player;
   final String? tier;
-  final bool claimed;
+  final bool claimed, promoted;
+  final int earnedCoins, bestLoginStreak;
+  final int? placement;
   final int day;
   final int? free, extra, crown;
 }

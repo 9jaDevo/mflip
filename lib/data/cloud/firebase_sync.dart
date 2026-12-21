@@ -49,7 +49,7 @@ Future<CloudSyncService?> configureFirebase() async {
   );
 }
 
-final class FirebasePlayerAuth implements PlayerAuth {
+final class FirebasePlayerAuth implements PlayerAuth, PlatformRecoveryAuth {
   const FirebasePlayerAuth(this.auth);
   final FirebaseAuth auth;
 
@@ -64,6 +64,31 @@ final class FirebasePlayerAuth implements PlayerAuth {
   Future<PlayerIdentity?> authenticate() async {
     final user = auth.currentUser ?? (await auth.signInAnonymously()).user;
     return user == null ? null : _identity(user);
+  }
+
+  @override
+  Future<bool> verifyPlayGamesOwner(String uid, String serverCode) async {
+    final user = auth.currentUser;
+    if (user?.uid != uid) return false;
+    final result = await user!.reauthenticateWithCredential(
+      PlayGamesAuthProvider.credential(serverAuthCode: serverCode),
+    );
+    return result.user?.uid == uid && auth.currentUser?.uid == uid;
+  }
+
+  @override
+  Future<PlayerIdentity> recoverPlayGames(String serverCode) async {
+    if (auth.currentUser != null) throw StateError('Existing Firebase session');
+    final result = await auth.signInWithCredential(
+      PlayGamesAuthProvider.credential(serverAuthCode: serverCode),
+    );
+    if (result.additionalUserInfo?.isNewUser != false) {
+      await auth.signOut();
+      throw StateError('No previously linked mFlip account');
+    }
+    final user = result.user;
+    if (user == null) throw StateError('No verified account');
+    return _identity(user);
   }
 
   @override

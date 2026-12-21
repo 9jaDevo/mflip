@@ -8,6 +8,11 @@ abstract interface class PlayerAuth {
   Future<PlayerIdentity> link(AccountLinkRequest request);
 }
 
+abstract interface class PlatformRecoveryAuth {
+  Future<PlayerIdentity> recoverPlayGames(String serverCode);
+  Future<bool> verifyPlayGamesOwner(String uid, String serverCode);
+}
+
 enum AccountProvider { playGames, apple }
 
 final class AccountLinkRequest {

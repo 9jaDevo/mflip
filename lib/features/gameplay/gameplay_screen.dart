@@ -19,6 +19,9 @@ import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
 import '../../services/notifications/native_reminders.dart';
+import '../../services/platform_games/platform_games.dart';
+import '../profile/achievement_tracker.dart';
+import '../profile/achievements.dart';
 import '../retention/daily_vault_screen.dart';
 import '../retention/vault_status.dart';
 import '../saga_map/saga_map_screen.dart';
@@ -45,8 +48,10 @@ class GameplayScreen extends StatefulWidget {
     this.progress,
     this.saves,
     this.monetization,
+    this.routeObserver,
   });
   final SaveSession? saves;
+  final RouteObserver<ModalRoute<dynamic>>? routeObserver;
   final MonetizationSession? monetization;
   final SessionProgress? progress;
   final LevelConfig? encounterFixture;
@@ -58,7 +63,7 @@ class GameplayScreen extends StatefulWidget {
 }
 
 class _GameplayScreenState extends State<GameplayScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAware {
   static const _levelAsset = 'assets/levels/levels_1_to_20.json';
   late final _game = MFlipGame(
     progress: widget.saves?.progress ?? widget.progress,
@@ -90,6 +95,9 @@ class _GameplayScreenState extends State<GameplayScreen>
       !(kDebugMode && const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0);
   Timer? _keyRefresh;
   final _reminders = NativeReminders();
+  late final _achievements = widget.saves == null
+      ? null
+      : AchievementTracker(widget.saves!);
   bool _intro = false;
   Timer? _introTimer;
   bool get _heatShield => !_assist && _game.progress.winStreakCount == 3;
@@ -172,6 +180,190 @@ class _GameplayScreenState extends State<GameplayScreen>
   GameStateMachine? _restore;
   bool _restoreInvalid = false;
   bool _suspended = false;
+  bool _backgrounded = false, _covered = false;
+  final _platform = const NativeGamingPlatform();
+  PlatformGamingStatus _gamingStatus = PlatformGamingStatus.unavailable;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) widget.routeObserver?.subscribe(this, route);
+  }
+
+  @override
+  void didPushNext() {
+    _covered = true;
+    _updateSuspension();
+  }
+
+  @override
+  void didPopNext() {
+    _covered = false;
+    _updateSuspension();
+    _refresh();
+  }
+
+  void _updateSuspension() {
+    final suspended = _backgrounded || _covered;
+    if (suspended == _suspended) return;
+    _suspended = suspended;
+    _game.sound.setSuspended(suspended);
+    if (suspended) {
+      _game.pauseEngine();
+      _game.saveForSuspension();
+    } else {
+      _game.resumeEngine();
+    }
+  }
+
+  Future<void> _silentPlatformSignIn() async {
+    final save = widget.saves;
+    if (save == null) return;
+    final status = await PlatformAccount(save, _platform).status();
+    if (mounted) setState(() => _gamingStatus = status);
+  }
+
+  Future<void> _platformSettings() async {
+    final save = widget.saves;
+    if (save == null) return;
+    final account = PlatformAccount(save, _platform);
+    final status = _verifiedProfile;
+    final elapsed = _profileClock;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        var busy = false;
+        var message = _gamingStatus.name;
+        return StatefulBuilder(
+          builder: (context, update) {
+            Future<void> perform(Future<String> Function() action) async {
+              update(() => busy = true);
+              try {
+                message = await action();
+              } on Exception {
+                message = 'Platform operation unavailable';
+              }
+              if (context.mounted) update(() => busy = false);
+            }
+
+            return AlertDialog(
+              title: const Text('Platform profile'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(message),
+                    if (status?.serverNow case final serverNow?)
+                      StreamBuilder<int>(
+                        stream: Stream.periodic(
+                          const Duration(seconds: 1),
+                          (tick) => tick,
+                        ),
+                        builder: (context, _) => Column(
+                          children: [
+                            if (save.identity?.uid == _verifiedProfileOwner)
+                              for (final award in status!.titles.where(
+                                (award) => award.visibleAt(
+                                  serverNow.add(elapsed.elapsed),
+                                  humor:
+                                      save.transactions['titleHumor'] != false,
+                                ),
+                              ))
+                                Text(award.title.label),
+                          ],
+                        ),
+                      ),
+                    Text(
+                      '${vaultGamerscore(save.progress.achievements)} Vault Gamerscore',
+                    ),
+                    if (save.waitingForRecovery)
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => perform(() async {
+                                await save.continueAsGuest();
+                                return 'Guest session';
+                              }),
+                        child: const Text('Continue as guest'),
+                      ),
+                    if (save.canRecoverPlatformAccount)
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => perform(
+                                () async => (await account.recover()).name,
+                              ),
+                        child: const Text('Recover Play Games account'),
+                      ),
+                    if (save.progress.stars(1) > 0) ...[
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => perform(
+                                () async => (await account.status(
+                                  interactive: true,
+                                )).name,
+                              ),
+                        child: const Text('Sign in to Play Games'),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => perform(
+                                () async => (await account.link()).name,
+                              ),
+                        child: const Text('Link this mFlip account'),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => perform(
+                                () async =>
+                                    '${await PlatformAchievementSync(save, _platform).flush()} achievements synced',
+                              ),
+                        child: const Text('Sync achievements'),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => perform(
+                                () async => await _platform.showAchievements()
+                                    ? 'Play Games'
+                                    : 'Play Games unavailable',
+                              ),
+                        child: const Text('Play Games achievements'),
+                      ),
+                    ],
+                    SwitchListTile(
+                      title: const Text('Humorous seasonal title'),
+                      value: save.transactions['titleHumor'] != false,
+                      onChanged: busy
+                          ? null
+                          : (value) {
+                              update(
+                                () => save.transactions['titleHumor'] = value,
+                              );
+                              unawaited(save.persist());
+                            },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                  child: const Text('Done'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (mounted) unawaited(widget.monetization?.refresh());
+  }
+
   bool _startingTransition = false;
   bool _preparedAfterL1 = false;
   bool _rewardBusy = false;
@@ -201,6 +393,11 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
     widget.monetization?.authoritative.addListener(_walletChanged);
     _game.onChanged = _refresh;
+    if (_retention) {
+      _achievements?.evaluate();
+      _game.onAchievementEvent = _achievements?.game;
+    }
+    widget.monetization?.onCampaignCoinsEarned = _achievements?.campaignReward;
     widget.monetization?.applyKey = (id) {
       if (!_retention) return false;
       _syncKeys();
@@ -219,7 +416,10 @@ class _GameplayScreenState extends State<GameplayScreen>
       return run.continued || _game.continueFromVerifiedReward();
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_prepareAds());
+      if (mounted) {
+        unawaited(_prepareAds());
+        unawaited(_silentPlatformSignIn());
+      }
     });
     final saves = widget.saves;
     if (saves != null) {
@@ -393,17 +593,16 @@ class _GameplayScreenState extends State<GameplayScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final saves = widget.saves!;
     if (state == AppLifecycleState.resumed) {
-      _suspended = false;
+      _backgrounded = false;
+      _updateSuspension();
       if (_retention) _syncKeys();
-      _game.resumeEngine();
       unawaited(saves.sync(refresh: true));
       unawaited(_recoverTransactions());
       unawaited(_prepareAds());
       _refresh();
     } else if (state != AppLifecycleState.detached || !_suspended) {
-      _suspended = true;
-      _game.pauseEngine();
-      _game.saveForSuspension();
+      _backgrounded = true;
+      _updateSuspension();
       unawaited(_reminders.sync(_game.progress));
       unawaited(saves.repository?.flush());
     }
@@ -412,6 +611,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   @override
   void dispose() {
     widget.monetization?.authoritative.removeListener(_walletChanged);
+    widget.routeObserver?.unsubscribe(this);
     _keyRefresh?.cancel();
     _introTimer?.cancel();
     if (widget.saves != null) {
@@ -420,7 +620,9 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
     widget.monetization?.applyContinue = null;
     widget.monetization?.applyKey = null;
+    widget.monetization?.onCampaignCoinsEarned = null;
     _game.onCheckpoint = null;
+    _game.onAchievementEvent = null;
     _game.onChanged = null;
     super.dispose();
   }
@@ -624,7 +826,9 @@ class _GameplayScreenState extends State<GameplayScreen>
             DailyVaultScreen(service: widget.monetization, assist: _assist),
       ),
     );
-    if (!mounted || competitive == null) return;
+    if (!mounted) return;
+    unawaited(_refreshVerifiedAchievements());
+    if (competitive == null) return;
     if (map) Navigator.of(context).pop();
     _syncKeys();
     if (!_unlimited && _game.progress.vaultKeys == 0) {
@@ -693,6 +897,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       saves.transactions['dailyCrown'] = crown.date;
       await saves.persist();
       await widget.monetization?.refresh();
+      unawaited(_refreshVerifiedAchievements());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Daily Crown · +${crown.coins} reward coins')),
@@ -746,6 +951,7 @@ class _GameplayScreenState extends State<GameplayScreen>
         builder: (_) => SagaMapScreen(
           onShop: _shop,
           status: _retention ? _status(map: true) : null,
+          onChestAward: _achievements?.campaignReward,
           progress: _game.progress,
           levels: _levels,
           onClaim: widget.saves == null
@@ -814,6 +1020,33 @@ class _GameplayScreenState extends State<GameplayScreen>
     await widget.monetization?.ads.prepare(completedLevelOne: completed);
   }
 
+  RetentionStatus? _verifiedProfile;
+  String? _verifiedProfileOwner;
+  var _profileClock = Stopwatch();
+
+  Future<void> _refreshVerifiedAchievements() async {
+    final uid = widget.monetization?.uid;
+    final gateway = widget.monetization?.wallet;
+    if (uid == null || gateway is! RetentionGateway) return;
+    try {
+      final status = await (gateway as RetentionGateway).status(uid);
+      if (!mounted || widget.monetization?.uid != uid) return;
+      _verifiedProfile = status;
+      _verifiedProfileOwner = uid;
+      _profileClock = Stopwatch()..start();
+      _achievements?.confirmedActivity(
+        login: status.bestLoginStreak,
+        earned: status.earnedCoins,
+        promoted: status.promoted,
+        placement: status.placement,
+      );
+      await widget.saves?.persist();
+      await widget.saves?.sync();
+    } on Exception {
+      // Retain local unlocks and retry on the next foreground refresh.
+    }
+  }
+
   Future<void> _recoverTransactions() async {
     final service = widget.monetization;
     if (service == null) return;
@@ -821,6 +1054,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     await service.recoverAction();
     await service.recoverReward();
     await _submitDaily();
+    await _refreshVerifiedAchievements();
     if (mounted) {
       if (_retention) {
         _syncKeys();
@@ -965,6 +1199,16 @@ class _GameplayScreenState extends State<GameplayScreen>
                         unawaited(_confirmAbandon());
                       },
                       child: const Text('Leave attempt'),
+                    ),
+                  if (widget.saves case final save?
+                      when save.progress.stars(1) > 0 ||
+                          save.waitingForRecovery)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        unawaited(_platformSettings());
+                      },
+                      child: const Text('Platform profile'),
                     ),
                   if (_preparing || _game.result != null)
                     TextButton(
