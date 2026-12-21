@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -17,6 +18,7 @@ import 'components/vault_art.dart';
 import 'components/vault_box_component.dart';
 import 'components/vault_rive_skin.dart';
 import 'haptics/haptics_engine.dart';
+import 'themes/stage_theme.dart';
 import 'vfx/crypt_effects.dart';
 
 typedef RunResult = ({
@@ -29,7 +31,7 @@ typedef RunResult = ({
   LossReason? loss,
 });
 
-enum _CueKind { peek, first, second, mismatch, flash }
+enum _CueKind { peek, first, second, mismatch, flash, telegraph, swap }
 
 class _VisualCue {
   _VisualCue(this.kind, this.cue, [this.slots = const []]);
@@ -64,6 +66,12 @@ class MFlipGame extends FlameGame {
   final _roomPaint = Paint();
   Rect _roomSource = Rect.zero;
   Rect _roomTarget = Rect.zero;
+  StageTheme stageTheme = StageTheme.sunlitCrypt;
+  double _shieldEffect = 0;
+  bool cobaltUnlocked = false;
+  void Function(int mismatchCount)? onReconciled;
+  final _swapArc = Vector2.zero();
+  double _gridLeft = 0, _gridTop = 0, _stride = 0;
   Offset _indicator = Offset.zero;
   final _countdownLabels = <int, Paragraph>{};
   final _countdownFill = Paint()..color = const Color(0xE62C1923);
@@ -102,13 +110,27 @@ class MFlipGame extends FlameGame {
   void onGameResize(Vector2 size) {
     super.onGameResize(size);
     if (_disposed) return;
+    _resizeRoom();
+    _layout();
+    final cue = _cue;
+    if (cue?.kind == _CueKind.swap) _animateSwap(cue!);
+  }
+
+  void _setTheme(StageTheme theme) {
+    if (stageTheme == theme) return;
+    stageTheme = theme;
+    _roomTarget = Rect.zero;
+    if (hasLayout) _resizeRoom();
+  }
+
+  void _resizeRoom() {
     final bounds = Rect.fromLTWH(0, 0, size.x, size.y);
     if (bounds != _roomTarget) {
       _roomTarget = bounds;
       _room?.dispose();
       _room = null;
       if (!bounds.isEmpty) {
-        final image = paintCrypt(size.x, size.y);
+        final image = paintCrypt(size.x, size.y, stageTheme);
         _room = image;
         _roomSource = Rect.fromLTWH(
           0,
@@ -118,19 +140,20 @@ class MFlipGame extends FlameGame {
         );
       }
     }
-    _layout();
   }
 
   void startRun(LevelConfig level, {required bool assist, int? seed}) {
     if (!isReady || _disposed || (_run != null && result == null)) return;
     _cue = null;
     _bursts.clear();
+    _shieldEffect = 0;
     for (final vault in _vaults) {
       vault.releaseVisuals();
     }
     world.removeAll(_vaults);
     _vaults.clear();
     result = null;
+    _setTheme(StageTheme.forChapter(level.chapter));
     final run = _run = GameStateMachine(
       level,
       seed: seed ?? _random.nextInt(2147483646),
@@ -169,8 +192,30 @@ class MFlipGame extends FlameGame {
 
   void reconcileAllVisualsFromBoardModel(BoardModel model) {
     for (final slot in model.slots) {
-      _vaults[slot.slotId].reconcile(slot);
+      final vault = _vaults[slot.slotId];
+      if (vault.priority != 0) vault.priority = 0;
+      vault.reconcile(slot);
     }
+    if (hasLayout) _layout();
+    var mismatchCount = 0;
+    for (final slot in model.slots) {
+      final vault = _vaults[slot.slotId];
+      final expected = switch (slot.state) {
+        SlotState.faceDown => VaultVisual.closed,
+        SlotState.faceUpTemp => VaultVisual.revealed,
+        SlotState.matched => VaultVisual.matched,
+      };
+      if (!identical(slot, vault.snapshot) || vault.visual != expected) {
+        mismatchCount++;
+      }
+    }
+    if (mismatchCount != 0) {
+      developer.log(
+        'mismatchCount=$mismatchCount',
+        name: 'app_error_reconcile',
+      );
+    }
+    onReconciled?.call(mismatchCount);
   }
 
   void _layout() {
@@ -186,6 +231,9 @@ class MFlipGame extends FlameGame {
     final stride = side * (1 + gap);
     final left = -(board.cols * stride - side * gap) / 2;
     final top = -(board.rows * stride - side * gap) / 2;
+    _gridLeft = left;
+    _gridTop = top;
+    _stride = stride;
     final free = size.y / 2 + top;
     _indicator = free >= 46
         ? Offset(size.x / 2, free - 25)
@@ -196,6 +244,25 @@ class MFlipGame extends FlameGame {
       vault.position.setValues(
         left + id % board.cols * stride,
         top + id ~/ board.cols * stride,
+      );
+    }
+  }
+
+  void _animateSwap(_VisualCue cue) {
+    final cols = _run!.board.cols;
+    final progress = cue.progress;
+    for (var i = 0; i < cue.slots.length; i++) {
+      final id = cue.slots[i];
+      final destination = cue.slots[(i + 1) % cue.slots.length];
+      final dx = (destination % cols - id % cols) * _stride;
+      final dy = (destination ~/ cols - id ~/ cols) * _stride;
+      _swapArc.setValues(-dy, dx);
+      _swapArc.scale(
+        math.sin(math.pi * progress) * .43 * _stride / _swapArc.length,
+      );
+      _vaults[id].position.setValues(
+        _gridLeft + id % cols * _stride + dx * progress + _swapArc.x,
+        _gridTop + id ~/ cols * _stride + dy * progress + _swapArc.y,
       );
     }
   }
@@ -241,6 +308,29 @@ class MFlipGame extends FlameGame {
           }
           sound.play(VaultSound.mismatch);
           haptics.softRigidMismatch();
+        case BossTelegraphStarted(:final targets, :final cue):
+          _cue = _VisualCue(_CueKind.telegraph, cue, targets);
+          for (final id in targets) {
+            _vaults[id].bossWarningProgress = 0;
+          }
+          sound.play(VaultSound.warning);
+          haptics.bossWarning();
+        case BossSwapStarted(:final targets, :final cue):
+          _cue = _VisualCue(_CueKind.swap, cue, targets);
+          for (final id in targets) {
+            _vaults[id].priority = 1;
+          }
+        case BossSwapExecuted() || FrostApplied():
+          // The ordered reconciliation event applies the new snapshot.
+          break;
+        case FrostCracked():
+          haptics.lightTap();
+          sound.play(VaultSound.flip);
+        case BossShieldBroken():
+          _shieldEffect = .68;
+        case CobaltCatacombsUnlocked():
+          cobaltUnlocked = true;
+          _setTheme(StageTheme.cobaltCatacombs);
         case FlashPeekStarted(:final cue):
           _cue = _VisualCue(_CueKind.flash, cue);
           for (final vault in _vaults) {
@@ -302,6 +392,7 @@ class MFlipGame extends FlameGame {
     for (final burst in _bursts) {
       burst.elapsed += dt;
     }
+    _shieldEffect = math.max(0, _shieldEffect - dt);
     _bursts.removeWhere((burst) => burst.finished);
     // Effects emitted by this frame's cue must first render at age zero.
     _advance(Duration(microseconds: (dt * 1000000).round()));
@@ -324,13 +415,24 @@ class MFlipGame extends FlameGame {
       elapsed -= step;
       if (cue == null || !identical(cue, _cue)) break;
       cue.elapsed += step;
-      for (final id in cue.slots) {
-        _vaults[id].show(
-          cue.kind == _CueKind.mismatch
-              ? VaultVisual.mismatch
-              : VaultVisual.opening,
-          cue.progress,
-        );
+      switch (cue.kind) {
+        case _CueKind.telegraph:
+          for (final id in cue.slots) {
+            _vaults[id].bossWarningProgress = cue.progress;
+          }
+        case _CueKind.swap:
+          _animateSwap(cue);
+        case _CueKind.first || _CueKind.second || _CueKind.mismatch:
+          for (final id in cue.slots) {
+            _vaults[id].show(
+              cue.kind == _CueKind.mismatch
+                  ? VaultVisual.mismatch
+                  : VaultVisual.opening,
+              cue.progress,
+            );
+          }
+        case _CueKind.peek || _CueKind.flash:
+          break;
       }
       if (cue.elapsed < cue.cue.duration) break;
       _cue = null;
@@ -344,6 +446,10 @@ class MFlipGame extends FlameGame {
           _handle(run.onFlip2Complete(cue.cue));
         case _CueKind.mismatch:
           _handle(run.onMismatchHoldComplete(cue.cue));
+        case _CueKind.telegraph:
+          _handle(run.onBossTelegraphComplete(cue.cue));
+        case _CueKind.swap:
+          _handle(run.onBossSwapComplete(cue.cue));
         case _CueKind.flash:
           _handle(run.onFlashComplete(cue.cue));
       }
@@ -372,7 +478,15 @@ class MFlipGame extends FlameGame {
       burst.render(canvas, origin);
     }
     final last = _bursts.lastOrNull;
-    if (last != null && last.combo >= 2) {
+    if (_shieldEffect > 0) {
+      _drawLabel(
+        canvas,
+        'SHIELD BREAK',
+        Offset(center.dx, _indicator.dy),
+        17,
+        _shieldEffect / .68,
+      );
+    } else if (last != null && last.combo >= 2) {
       final label = last.combo >= 3 ? '${last.combo} CHAIN!' : 'DOUBLE MATCH';
       _drawLabel(
         canvas,
@@ -438,6 +552,7 @@ class MFlipGame extends FlameGame {
     _disposed = true;
     isReady = false;
     onChanged = null;
+    onReconciled = null;
     _cue = null;
     _bursts.clear();
     for (final vault in _vaults) {

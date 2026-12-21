@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 
-enum VaultSound { flip, match, mismatch, flash, win, loss }
+enum VaultSound { flip, match, mismatch, flash, warning, win, loss }
 
 /// Original mono PCM effects. The fanfare has its own voice so the last match
 /// still plays the correct combo note. Platform failures leave gameplay usable.
@@ -31,6 +31,12 @@ final class SoundEngine {
       .42,
       (t) => .45 * math.sin(math.pi * t / .42) * _wave(240 + 710 * t, t),
     ),
+    VaultSound.warning: _clip(.54, (t) {
+      final strike = t % .18;
+      return .57 *
+          math.exp(-16 * strike) *
+          (_wave(196, strike) + .25 * _wave(277, strike));
+    }),
     VaultSound.win: _clip(.75, (t) {
       final index = (t / .16).floor().clamp(0, 3);
       final noteTime = t - index * .16;
@@ -69,14 +75,14 @@ final class SoundEngine {
 
   void play(VaultSound sound, {int combo = 1}) {
     if (_disposed || _muted) return;
-    if (sound == VaultSound.win) {
+    if (sound == VaultSound.win || sound == VaultSound.warning) {
       _queue(() async {
         if (_disposed || _muted) return;
         final fanfare = _fanfare ??= AudioPlayer();
         await fanfare.stop();
         if (_disposed || _muted) return;
         await fanfare.play(
-          BytesSource(_sounds[VaultSound.win]!, mimeType: 'audio/wav'),
+          BytesSource(_sounds[sound]!, mimeType: 'audio/wav'),
           volume: .55,
         );
       });

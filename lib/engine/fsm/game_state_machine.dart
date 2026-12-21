@@ -1,6 +1,9 @@
+import '../boss/boss_controller.dart';
+import '../boss/boss_definition.dart';
 import '../models/board_model.dart';
 import '../models/game_events.dart';
 import '../models/level_config.dart';
+import '../models/vault_slot.dart';
 import '../scoring/score_calculator.dart';
 
 enum GamePhase {
@@ -35,16 +38,27 @@ enum GamePhase {
 /// Pure Dart command-driven game loop. Callers consume returned events in order
 /// after each command. Elapsed time is supplied by the host as a duration.
 final class GameStateMachine {
-  GameStateMachine(this.level, {required int seed, this.assistMode = false})
-    : startingMoves = assistMode ? (level.moves * 7 + 4) ~/ 5 : level.moves,
-      _timeRemaining = assistMode ? null : Duration(seconds: level.timerSec),
-      _board = BoardModel.seeded(
-        rows: level.rows,
-        cols: level.cols,
-        seed: seed,
-        modifiers: level.modifiers,
-      ) {
+  GameStateMachine(
+    this.level, {
+    required int seed,
+    this.assistMode = false,
+    BossSwapGuard? blockBossSwap,
+  }) : startingMoves = assistMode ? (level.moves * 7 + 4) ~/ 5 : level.moves,
+       _timeRemaining = assistMode ? null : Duration(seconds: level.timerSec),
+       _board = BoardModel.seeded(
+         rows: level.rows,
+         cols: level.cols,
+         seed: seed,
+         modifiers: level.modifiers,
+       ) {
     _movesRemaining = startingMoves;
+    final definition = BossDefinition.forId(level.bossId);
+    if (definition != null) {
+      if (definition.maxHp > 0 && definition.maxHp != _board.totalPairs) {
+        throw ArgumentError('Guardian HP must equal the number of pairs.');
+      }
+      _boss = BossController(definition, seed: seed, blockSwap: blockBossSwap);
+    }
   }
 
   static const _flipDuration = Duration(milliseconds: 180);
@@ -68,6 +82,18 @@ final class GameStateMachine {
   int? _secondSlot;
   GamePhase? _flashReturnPhase;
   AnimationCue? _pendingCue;
+
+  BossController? _boss;
+  List<int> _swapTargets = const [];
+  bool _swapAnimating = false;
+
+  BossDefinition? get boss => _boss?.definition;
+  int get bossHp {
+    final maxHp = boss?.maxHp ?? 0;
+    return maxHp == 0 ? 0 : maxHp - _board.pairsMatched;
+  }
+
+  int get movesUntilBossSwap => _boss?.movesUntilSwap ?? 0;
 
   GamePhase get phase => _phase;
   bool get isInputLocked => _phase.isInputLocked;
@@ -107,6 +133,10 @@ final class GameStateMachine {
 
   List<GameEvent> tapSlot(int slotId) {
     if (isInputLocked || !_board.canReveal(slotId)) return const [];
+    if (_board.slots[slotId].modifier == SlotModifier.frost) {
+      _board = _board.changeFaceDownModifier(slotId, SlotModifier.none);
+      return [FrostCracked(slotId), BoardReconcileRequired(_board)];
+    }
     final firstPick = _phase == GamePhase.awaitingFirstPick;
     if (firstPick) {
       _firstSlot = slotId;
@@ -145,13 +175,46 @@ final class GameStateMachine {
     if (_comboStreak > _maxCombo) _maxCombo = _comboStreak;
     final points = ScoreCalculator.pairPoints(_comboStreak);
     _score += points;
-    return [PairMatched(slotA, slotB, _comboStreak, points), ..._finishTurn()];
+    return [
+      PairMatched(slotA, slotB, _comboStreak, points),
+      if (boss?.shieldBreak == true && points >= 200) const BossShieldBroken(),
+      ..._finishTurn(),
+    ];
   }
 
   List<GameEvent> onMismatchHoldComplete(AnimationCue cue) {
     if (!_consume(GamePhase.resolvingPair, cue)) return const [];
     _board = _board.hideRevealed();
-    return [BoardReconcileRequired(_board), ..._finishTurn()];
+    final frost = _movesRemaining > 0 ? _boss?.frostTarget(_board) : null;
+    if (frost != null) {
+      _board = _board.changeFaceDownModifier(frost, SlotModifier.frost);
+    }
+    return [
+      if (frost != null) FrostApplied(frost),
+      BoardReconcileRequired(_board),
+      ..._finishTurn(),
+    ];
+  }
+
+  List<GameEvent> onBossTelegraphComplete(AnimationCue cue) {
+    if (_swapAnimating || !_consume(GamePhase.bossTurn, cue)) return const [];
+    _swapAnimating = true;
+    return [
+      BossSwapStarted(
+        _swapTargets,
+        _beginAnimation(GamePhase.bossTurn, BossDefinition.swapDuration),
+      ),
+    ];
+  }
+
+  List<GameEvent> onBossSwapComplete(AnimationCue cue) {
+    if (!_swapAnimating || !_consume(GamePhase.bossTurn, cue)) return const [];
+    final targets = _swapTargets;
+    _board = _board.rotateFaceDown(targets);
+    _swapTargets = const [];
+    _swapAnimating = false;
+    _phase = GamePhase.awaitingFirstPick;
+    return [BossSwapExecuted(targets), BoardReconcileRequired(_board)];
   }
 
   List<GameEvent> flashPeek() {
@@ -217,9 +280,23 @@ final class GameStateMachine {
         maxCombo: _maxCombo,
       );
       _score += ScoreCalculator.winBonus(_movesRemaining, _timeRemaining);
-      return [LevelWon(stars, _score, ScoreCalculator.coinsForStars(stars))];
+      return [
+        if (boss == BossDefinition.runicSentinel)
+          const CobaltCatacombsUnlocked(),
+        LevelWon(stars, _score, ScoreCalculator.coinsForStars(stars)),
+      ];
     }
     if (_movesRemaining == 0) return [_lose(LossReason.movesExhausted)];
+    final targets = _boss?.afterMove(_board, canAct: true);
+    if (targets != null && targets.isNotEmpty) {
+      _swapTargets = targets;
+      return [
+        BossTelegraphStarted(
+          targets,
+          _beginAnimation(GamePhase.bossTurn, BossDefinition.telegraphDuration),
+        ),
+      ];
+    }
     _phase = GamePhase.awaitingFirstPick;
     return const [];
   }
@@ -230,6 +307,8 @@ final class GameStateMachine {
     _firstSlot = null;
     _secondSlot = null;
     _flashReturnPhase = null;
+    _swapTargets = const [];
+    _swapAnimating = false;
     return LevelLost(reason);
   }
 }

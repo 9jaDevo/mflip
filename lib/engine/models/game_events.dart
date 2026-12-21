@@ -93,3 +93,39 @@ final class LevelLost extends GameEvent {
   const LevelLost(this.reason);
   final LossReason reason;
 }
+
+final class BossTelegraphStarted extends GameEvent {
+  const BossTelegraphStarted(this.targets, this.cue);
+  final List<int> targets;
+  final AnimationCue cue;
+}
+
+/// Each target moves to the next position in the ordered cycle.
+final class BossSwapStarted extends GameEvent {
+  const BossSwapStarted(this.targets, this.cue);
+  final List<int> targets;
+  final AnimationCue cue;
+}
+
+final class BossSwapExecuted extends GameEvent {
+  const BossSwapExecuted(this.targets);
+  final List<int> targets;
+}
+
+final class BossShieldBroken extends GameEvent {
+  const BossShieldBroken();
+}
+
+final class FrostApplied extends GameEvent {
+  const FrostApplied(this.slotId);
+  final int slotId;
+}
+
+final class FrostCracked extends GameEvent {
+  const FrostCracked(this.slotId);
+  final int slotId;
+}
+
+final class CobaltCatacombsUnlocked extends GameEvent {
+  const CobaltCatacombsUnlocked();
+}

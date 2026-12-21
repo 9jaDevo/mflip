@@ -1,4 +1,5 @@
 import 'relic_type.dart';
+import 'seeded_random.dart';
 import 'vault_slot.dart';
 
 /// Owns all logical slot state. Transitions return new immutable snapshots.
@@ -84,6 +85,41 @@ final class BoardModel {
     return _replaceRevealed(SlotState.matched);
   }
 
+  /// Cycles payloads in order. Validate the whole permutation before publishing.
+  BoardModel rotateFaceDown(List<int> ids) {
+    if (ids.length < 2 ||
+        ids.toSet().length != ids.length ||
+        !ids.every(canReveal)) {
+      throw ArgumentError.value(
+        ids,
+        'ids',
+        'Expected distinct face-down slots',
+      );
+    }
+    final next = List<VaultSlot>.of(slots);
+    for (var i = 0; i < ids.length; i++) {
+      final source = slots[ids[i]];
+      final destination = ids[(i + 1) % ids.length];
+      next[destination] = VaultSlot(
+        slotId: destination,
+        relicId: source.relicId,
+        modifier: source.modifier,
+      );
+    }
+    return BoardModel._(rows, cols, next);
+  }
+
+  BoardModel changeFaceDownModifier(int id, SlotModifier modifier) {
+    if (!canReveal(id)) throw StateError('Slot $id is not face-down.');
+    final next = List<VaultSlot>.of(slots);
+    next[id] = VaultSlot(
+      slotId: id,
+      relicId: slots[id].relicId,
+      modifier: modifier,
+    );
+    return BoardModel._(rows, cols, next);
+  }
+
   BoardModel hideRevealed() => _replaceRevealed(SlotState.faceDown);
 
   BoardModel _replaceRevealed(SlotState state) => BoardModel._(rows, cols, [
@@ -95,16 +131,9 @@ final class BoardModel {
 /// Stable seeded Fisher–Yates. The integer arithmetic stays exact on the web
 /// and replay layouts do not depend on the SDK's Random implementation.
 void _shuffle(List<RelicType> relics, int seed) {
-  const modulus = 2147483647;
-  const range = modulus - 1;
-  var state = seed % range + 1;
+  final random = SeededRandom(seed);
   for (var i = relics.length - 1; i > 0; i--) {
-    final bound = i + 1;
-    final limit = range - range % bound;
-    do {
-      state = state * 48271 % modulus;
-    } while (state - 1 >= limit);
-    final j = (state - 1) % bound;
+    final j = random.nextInt(i + 1);
     final relic = relics[i];
     relics[i] = relics[j];
     relics[j] = relic;

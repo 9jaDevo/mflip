@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import '../themes/stage_theme.dart';
+
 /// Cached architecture and floor engravings. Sized once per orientation.
-Image paintCrypt(double width, double height) {
+Image paintCrypt(double width, double height, StageTheme theme) {
   final recorder = PictureRecorder();
   final scale = math.min(2.0, 1920 / math.max(width, height));
   final c = Canvas(recorder)..scale(scale);
@@ -19,7 +21,11 @@ Image paintCrypt(double width, double height) {
       ..shader = Gradient.radial(
         center,
         math.max(width, height) * .7,
-        const [Color(0xff724034), Color(0xff372132), Color(0xff110e1d)],
+        [
+          theme.roomColor(0xff724034),
+          theme.roomColor(0xff372132),
+          theme.roomColor(0xff110e1d),
+        ],
         const [0, .55, 1],
       ),
   );
@@ -38,13 +44,13 @@ Image paintCrypt(double width, double height) {
         stone
           ..shader = null
           ..color = rng.nextBool()
-              ? const Color(0x1310061d)
-              : const Color(0x2110061d),
+              ? theme.roomColor(0x1310061d)
+              : theme.roomColor(0x2110061d),
       );
       c.drawLine(
         brick.topLeft,
         brick.topRight,
-        line..color = const Color(0x15ffb369),
+        line..color = theme.roomColor(0x15ffb369),
       );
     }
   }
@@ -53,7 +59,7 @@ Image paintCrypt(double width, double height) {
   c.scale(unit);
   line.strokeWidth = .003;
   for (final r in [.32, .43, .45, .52, .54, .61]) {
-    c.drawCircle(Offset.zero, r, line..color = const Color(0x55855040));
+    c.drawCircle(Offset.zero, r, line..color = theme.roomColor(0x55855040));
   }
   for (var i = 0; i < 32; i++) {
     c.drawLine(const Offset(0, .54), const Offset(0, .61), line);
@@ -64,7 +70,7 @@ Image paintCrypt(double width, double height) {
         ..lineTo(.018, .47)
         ..lineTo(0, .48)
         ..close(),
-      line..color = const Color(0x558e5a45),
+      line..color = theme.roomColor(0x558e5a45),
     );
     if (i.isEven) c.drawLine(const Offset(0, .46), const Offset(0, .51), line);
     c.rotate(math.pi / 16);
@@ -86,11 +92,11 @@ Image paintCrypt(double width, double height) {
           ..shader = Gradient.linear(
             Offset.zero,
             Offset(w, 0),
-            const [
-              Color(0xff1b1123),
-              Color(0xff6d4039),
-              Color(0xff392031),
-              Color(0xff89503c),
+            [
+              theme.roomColor(0xff1b1123),
+              theme.roomColor(0xff6d4039),
+              theme.roomColor(0xff392031),
+              theme.roomColor(0xff89503c),
             ],
             const [0, .35, .75, 1],
           ),
@@ -98,12 +104,12 @@ Image paintCrypt(double width, double height) {
       c.drawLine(
         Offset(0, y),
         Offset(w, y),
-        line..color = const Color(0xffac7045),
+        line..color = theme.roomColor(0xffac7045),
       );
       c.drawLine(
         Offset(0, y + h),
         Offset(w, y + h),
-        line..color = const Color(0xff1a101f),
+        line..color = theme.roomColor(0xff1a101f),
       );
     }
 
@@ -114,7 +120,7 @@ Image paintCrypt(double width, double height) {
         Offset(shaft * t, height),
         line
           ..strokeWidth = shaft * .095
-          ..color = const Color(0x80311a27),
+          ..color = theme.roomColor(0x80311a27),
       );
     }
     line.strokeWidth = unit * .004;
@@ -137,7 +143,9 @@ Image paintCrypt(double width, double height) {
       false,
       line
         ..strokeWidth = .22
-        ..color = i.isEven ? const Color(0xff53303a) : const Color(0xff402534),
+        ..color = i.isEven
+            ? theme.roomColor(0xff53303a)
+            : theme.roomColor(0xff402534),
     );
   }
   c.drawArc(
@@ -147,7 +155,7 @@ Image paintCrypt(double width, double height) {
     false,
     line
       ..strokeWidth = .012
-      ..color = const Color(0xff976042),
+      ..color = theme.roomColor(0xff976042),
   );
   c.restore();
   final sun = Offset(width / 2, height * .046);
@@ -158,7 +166,7 @@ Image paintCrypt(double width, double height) {
       sun + ray * unit * (i.isEven ? 0.075 : .054),
       line
         ..strokeWidth = unit * .005
-        ..color = const Color(0xffcb8144),
+        ..color = theme.roomColor(0xffcb8144),
     );
   }
   c.drawCircle(
@@ -166,14 +174,14 @@ Image paintCrypt(double width, double height) {
     unit * .031,
     stone
       ..shader = null
-      ..color = const Color(0xffffd080),
+      ..color = theme.roomColor(0xffffd080),
   );
   c.drawRect(
     bounds,
     stone
-      ..shader = Gradient.radial(sun, unit * .36, const [
-        Color(0xafffa63c),
-        Color(0x00fc8730),
+      ..shader = Gradient.radial(sun, unit * .36, [
+        theme.roomColor(0xafffa63c),
+        theme.roomColor(0x00fc8730),
       ]),
   );
   for (final t in [-.30, -.13, .05]) {
@@ -185,15 +193,15 @@ Image paintCrypt(double width, double height) {
         Offset(width * (.8 + t), height),
       ], true),
       stone
-        ..shader = Gradient.linear(Offset.zero, bounds.bottomLeft, const [
-          Color(0x37ffcc77),
-          Color(0x00ffad46),
+        ..shader = Gradient.linear(Offset.zero, bounds.bottomLeft, [
+          theme.roomColor(0x37ffcc77),
+          theme.roomColor(0x00ffad46),
         ]),
     );
   }
   stone
     ..shader = null
-    ..color = const Color(0x65ffd580);
+    ..color = theme.roomColor(0x65ffd580);
   for (var i = 0; i < 115; i++) {
     c.drawCircle(
       Offset(rng.nextDouble() * width, rng.nextDouble() * height),

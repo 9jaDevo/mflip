@@ -4,8 +4,8 @@ A 2.5D mystery-box and vault matching puzzle game, built with **Flutter + Flame 
 
 Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026 (Event Mini Game category).
 
-> **Status: Phase 3A, playable Sunlit Crypt.** Play Levels 1–5 with the Pure Dart
-> engine and procedural Flame vault art. Level 5 uses standard matching.
+> **Status: Phase 4, playable Sunlit Crypt.** Play Levels 1–5 with the Pure Dart
+> engine and procedural Flame vault art. Level 5 ends with Vault Mimic I.
 
 ## Architecture
 
@@ -78,6 +78,26 @@ flutter run
 
 The gameplay stage letterboxes to **9:16** in portrait and **16:9** in landscape or widescreen,
 centered in the safe area. Sufficiently wide layouts place the HUD beside the board.
+
+## Boss encounters
+
+Moves count once per resolved pair attempt. During a boss turn, the engine locks
+input for a 1.5-second target warning and a 600 ms vault animation. After that
+animation, the engine publishes one snapshot with the relocated relics and
+modifiers. Three or more targets rotate in a single cycle so each moves once.
+
+Development builds can open an isolated seeded encounter for Level 5, 10, or 15.
+For example, this starts Runic Sentinel and shows the Cobalt Catacombs transition
+after a win.
+
+```sh
+flutter run --dart-define=MFLIP_BOSS_LEVEL=10
+```
+
+Runic Sentinel loses one HP for each matched pair. Shield Break appears from a
+2.0× multiplier and leaves HP tied to the number of matched pairs. The Obsidian
+Warden definition contains its HP and swap schedule. Frost and chain pressure
+for the Warden need explicit encounter rules before they can be enabled.
 
 ## Release hardening
 

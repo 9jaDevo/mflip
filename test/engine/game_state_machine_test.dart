@@ -77,16 +77,13 @@ void _expectLocked(GameStateMachine game) {
 }
 
 void main() {
-  test(
-    'only the two pick phases unlock input, including the reserved boss hook',
-    () {
-      expect(GamePhase.values.where((phase) => !phase.isInputLocked), [
-        GamePhase.awaitingFirstPick,
-        GamePhase.awaitingSecondPick,
-      ]);
-      expect(GamePhase.bossTurn.isInputLocked, isTrue);
-    },
-  );
+  test('only the two pick phases unlock input, including the boss turn', () {
+    expect(GamePhase.values.where((phase) => !phase.isInputLocked), [
+      GamePhase.awaitingFirstPick,
+      GamePhase.awaitingSecondPick,
+    ]);
+    expect(GamePhase.bossTurn.isInputLocked, isTrue);
+  });
 
   test(
     'init and initial peek lock input and peek leaves the board untouched',
@@ -403,7 +400,7 @@ void main() {
     },
   );
 
-  test('boss metadata does not activate a boss turn in Phase 2', () {
+  test('unknown boss metadata does not activate a boss turn', () {
     final game = _game(
       boss: const BossConfig(
         id: 'mimic',

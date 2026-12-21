@@ -5,20 +5,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mflip/engine/fsm/game_state_machine.dart';
 import 'package:mflip/engine/models/level_config.dart';
 import 'package:mflip/engine/models/vault_slot.dart';
+import 'package:mflip/features/gameplay/boss_encounter_fixture.dart';
 import 'package:mflip/features/gameplay/gameplay_screen.dart';
 import 'package:mflip/game/components/vault_box_component.dart';
 import 'package:mflip/game/mflip_game.dart';
+import 'package:mflip/game/themes/stage_theme.dart';
 
 Finder get _boardWidget => find.byType(GameWidget<MFlipGame>);
 Finder get _enter => find.byKey(const ValueKey('start-run'));
 
-Future<MFlipGame> _open(WidgetTester tester) async {
+Future<MFlipGame> _open(WidgetTester tester, {LevelConfig? encounter}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.reset);
   rootBundle.clear();
   await tester.runAsync(() async {
-    await tester.pumpWidget(const MaterialApp(home: GameplayScreen()));
+    await tester.pumpWidget(
+      MaterialApp(home: GameplayScreen(encounterFixture: encounter)),
+    );
   });
   for (var attempt = 0; attempt < 35; attempt++) {
     await tester.runAsync(
@@ -75,15 +79,100 @@ void _clear(MFlipGame game) {
     final a = game.run!.board.slots
         .firstWhere((slot) => slot.state == SlotState.faceDown)
         .slotId;
-    game.pick(a);
-    game.update(.18);
-    game.pick(_mate(game, a));
-    game.update(.18);
+    _resolvePicks(game, a, _mate(game, a));
+    if (game.run!.phase == GamePhase.bossTurn) game.update(2.1);
   }
   expect(game.result, isNotNull);
 }
 
+void _resolvePicks(MFlipGame game, int a, int b) {
+  for (final id in [a, b]) {
+    if (game.run!.board.slots[id].modifier == SlotModifier.frost) game.pick(id);
+    game.pick(id);
+    game.update(.18);
+  }
+}
+
 void main() {
+  for (final level in [5, 10, 15]) {
+    testWidgets(
+      'boss level $level reconciles through swap, rotation and Flash',
+      (tester) async {
+        final fixture = bossEncounterFixture(level)!;
+        final game = await _open(tester, encounter: fixture);
+        final diagnostics = <int>[];
+        game.onReconciled = diagnostics.add;
+        await _start(tester, game, assist: true);
+        expect(find.text(fixture.boss!.name), findsOneWidget);
+        game.update(5);
+        // Force a mismatch first to exercise the Cobalt frost path.
+        final b = game.run!.board.slots.firstWhere(
+          (s) => s.relicId != game.run!.board.slots.first.relicId,
+        );
+        _resolvePicks(game, 0, b.slotId);
+        game.update(.55);
+        final count = game.run!.board.slots
+            .where((slot) => slot.modifier == SlotModifier.frost)
+            .length;
+        expect(count, level == 15 ? 1 : 0);
+        for (var move = 1; move < fixture.boss!.swapEveryMoves; move++) {
+          final a = game.run!.board.slots
+              .firstWhere((s) => s.state == SlotState.faceDown)
+              .slotId;
+          _resolvePicks(game, a, _mate(game, a));
+        }
+        await _flushUi(tester);
+        expect(game.run!.phase, GamePhase.bossTurn);
+        expect(find.text('Vaults shifting'), findsOneWidget);
+        final targets = game.vaults
+            .where((v) => v.bossWarningProgress != null)
+            .toList();
+        expect(targets.length, greaterThanOrEqualTo(2));
+        final before = game.run!.board;
+        await tester.tapAt(_center(tester, targets.first));
+        await tester.pump(const Duration(milliseconds: 60));
+        game.flash();
+        expect(game.run!.board, same(before));
+        final old = targets.first.position.clone();
+        game.update(1.8);
+        expect(targets.first.position, isNot(old));
+        expect(targets.every((vault) => vault.priority > 0), isTrue);
+        expect(game.run!.board, same(before));
+        tester.view.physicalSize = const Size(844, 390);
+        await _flushUi(tester);
+        game.update(.3);
+        await _flushUi(tester);
+        expect(game.run!.phase, GamePhase.awaitingFirstPick);
+        expect(game.run!.board, isNot(same(before)));
+        final moved = game.run!.board;
+        final slots = game.vaults;
+        final clean = slots.map((v) => v.position.clone()).toList();
+        game.flash();
+        game.update(2);
+        await _flushUi(tester);
+        expect(game.run!.board, same(moved));
+        expect(slots.map((v) => v.position), orderedEquals(clean));
+        expect(slots.map((v) => v.snapshot), orderedEquals(moved.slots));
+        expect(slots.every((vault) => vault.priority == 0), isTrue);
+        expect(slots.every((v) => v.bossWarningProgress == null), isTrue);
+        expect(diagnostics, isNotEmpty);
+        expect(diagnostics, everyElement(0));
+        _clear(game);
+        await _flushUi(tester);
+        expect(find.text('Vault cleared'), findsOneWidget);
+        expect(
+          game.stageTheme,
+          level == 5 ? StageTheme.sunlitCrypt : StageTheme.cobaltCatacombs,
+        );
+        if (level == 10) {
+          expect(game.run!.bossHp, 0);
+          expect(find.text('Cobalt Catacombs unlocked'), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('side HUD leaves the board clear and ranked rewards show time', (
     tester,
   ) async {

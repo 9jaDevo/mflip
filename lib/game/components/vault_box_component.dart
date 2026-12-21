@@ -42,6 +42,42 @@ final class VaultBoxComponent extends PositionComponent
   VaultVisual _visual = VaultVisual.closed;
   double _progress = 0;
   double _tilt = 0;
+  double? bossWarningProgress;
+  static final _warningPaint = Paint()
+    ..shader = Gradient.radial(
+      const Offset(50, 52),
+      69,
+      const [Color(0x00fa194d), Color(0x90fa194d), Color(0x00fa194d)],
+      const [0, .62, 1],
+    );
+  static final _warningBounds = RRect.fromLTRBR(
+    6,
+    8,
+    94,
+    92,
+    const Radius.circular(14),
+  );
+  static final _warningEdge = Paint()
+    ..color = const Color(0xffff5373)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  static final _frostPaint = Paint()
+    ..color = const Color(0xb075d0ff)
+    ..strokeWidth = 2
+    ..strokeCap = StrokeCap.round;
+  static final _frostCracks = Path()
+    ..moveTo(50, 24)
+    ..lineTo(50, 67)
+    ..moveTo(31, 34)
+    ..lineTo(69, 57)
+    ..moveTo(69, 34)
+    ..lineTo(31, 57)
+    ..moveTo(44, 28)
+    ..lineTo(50, 34)
+    ..lineTo(56, 28)
+    ..moveTo(44, 63)
+    ..lineTo(50, 57)
+    ..lineTo(56, 63);
   final _pressedPointers = <int>{};
   final Paint _paint = Paint();
   final Paint _edge = Paint()
@@ -54,6 +90,7 @@ final class VaultBoxComponent extends PositionComponent
   void reconcile(VaultSlot slot) {
     if (_slot.relicId != slot.relicId) _clearStillFrames();
     _slot = slot;
+    bossWarningProgress = null;
     show(switch (slot.state) {
       SlotState.faceDown => VaultVisual.closed,
       SlotState.faceUpTemp => VaultVisual.revealed,
@@ -125,12 +162,19 @@ final class VaultBoxComponent extends PositionComponent
   @override
   void render(Canvas canvas) {
     if (size.x <= 0 || size.y <= 0) return;
+    canvas.save();
+    final warning = bossWarningProgress;
+    if (warning != null) {
+      canvas.translate(math.sin(warning * 78) * size.x * .055, 0);
+    }
     final skin = _skin;
     if (skin != null) {
       skin.render(canvas, size.x, size.y);
+      canvas.scale(size.x / 100, size.y / 100);
+      _drawOverlays(canvas);
+      canvas.restore();
       return;
     }
-    canvas.save();
     canvas.scale(size.x / 100, size.y / 100);
     canvas.translate(50, 48);
     canvas.rotate(_tilt);
@@ -155,7 +199,18 @@ final class VaultBoxComponent extends PositionComponent
       });
       canvas.drawPicture(picture);
     }
+    _drawOverlays(canvas);
     canvas.restore();
+  }
+
+  void _drawOverlays(Canvas canvas) {
+    if (_slot.modifier == SlotModifier.frost && _visual == VaultVisual.closed) {
+      canvas.drawPath(_frostCracks, _frostPaint);
+    }
+    if (bossWarningProgress != null) {
+      canvas.drawRect(const Rect.fromLTRB(-12, -12, 112, 112), _warningPaint);
+      canvas.drawRRect(_warningBounds, _warningEdge);
+    }
   }
 
   static double _spring(double progress) {

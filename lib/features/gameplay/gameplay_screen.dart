@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,7 +9,10 @@ import '../../data/local/feedback_preferences.dart';
 import '../../engine/fsm/game_state_machine.dart';
 import '../../engine/models/game_events.dart';
 import '../../engine/models/level_config.dart';
+import '../../game/components/boss_hud.dart';
 import '../../game/mflip_game.dart';
+import '../../game/themes/stage_theme.dart';
+import 'boss_encounter_fixture.dart';
 import 'gameplay_hud.dart';
 
 enum StageAspect {
@@ -23,7 +27,8 @@ enum StageAspect {
 }
 
 class GameplayScreen extends StatefulWidget {
-  const GameplayScreen({super.key});
+  const GameplayScreen({super.key, this.encounterFixture});
+  final LevelConfig? encounterFixture;
 
   static const Key stageKey = ValueKey<String>('gameplay-stage');
 
@@ -68,9 +73,16 @@ class _GameplayScreenState extends State<GameplayScreen> {
 
   Future<void> _loadLevels() async {
     try {
-      final levels = LevelConfig.decodeList(
-        await rootBundle.loadString(_levelAsset),
-      );
+      final fixture =
+          widget.encounterFixture ??
+          (kDebugMode
+              ? bossEncounterFixture(
+                  const int.fromEnvironment('MFLIP_BOSS_LEVEL'),
+                )
+              : null);
+      final levels = fixture == null
+          ? LevelConfig.decodeList(await rootBundle.loadString(_levelAsset))
+          : [fixture];
       if (levels.isEmpty) throw const FormatException('Empty level list');
       if (!mounted) return;
       setState(() {
@@ -102,7 +114,14 @@ class _GameplayScreenState extends State<GameplayScreen> {
     if (!_game.isReady || !_settingsReady || _levels.isEmpty) return;
     setState(() {
       _preparing = false;
-      _game.startRun(_levels[_levelIndex], assist: _assist);
+      final fixtureMode =
+          widget.encounterFixture != null ||
+          (kDebugMode && const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0);
+      _game.startRun(
+        _levels[_levelIndex],
+        assist: _assist,
+        seed: fixtureMode ? 41 : null,
+      );
     });
   }
 
@@ -185,7 +204,7 @@ class _GameplayScreenState extends State<GameplayScreen> {
                 key: GameplayScreen.stageKey,
                 aspectRatio: StageAspect.forSize(constraints.biggest).ratio,
                 child: ColoredBox(
-                  color: cryptInk,
+                  color: _game.stageTheme.ink,
                   child: Flex(
                     direction: side ? Axis.horizontal : Axis.vertical,
                     children: [
@@ -197,14 +216,25 @@ class _GameplayScreenState extends State<GameplayScreen> {
                         openSettings: _settingsReady ? _settings : null,
                       ),
                       Expanded(
-                        child: Stack(
-                          fit: StackFit.expand,
+                        child: Column(
                           children: [
-                            GameWidget<MFlipGame>(game: _game),
-                            if (_preparing)
-                              _panel(context, child: _preparePanel(level))
-                            else if (result != null)
-                              _panel(context, child: _resultPanel(result)),
+                            if (!_preparing && run?.boss != null)
+                              BossHud(run: run!, theme: _game.stageTheme),
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  GameWidget<MFlipGame>(game: _game),
+                                  if (_preparing)
+                                    _panel(context, child: _preparePanel(level))
+                                  else if (result != null)
+                                    _panel(
+                                      context,
+                                      child: _resultPanel(result),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -332,10 +362,12 @@ class _GameplayScreenState extends State<GameplayScreen> {
     children: [
       const Icon(Icons.wb_sunny_outlined, color: cryptGold, size: 29),
       const SizedBox(height: 5),
-      const Text(
-        'Sunlit Crypt',
+      Text(
+        StageTheme.forChapter(
+          _levels.isEmpty ? 1 : _levels[_levelIndex].chapter,
+        ).title,
         textAlign: TextAlign.center,
-        style: TextStyle(
+        style: const TextStyle(
           fontFamily: 'serif',
           fontSize: 32,
           height: 1,
@@ -345,9 +377,7 @@ class _GameplayScreenState extends State<GameplayScreen> {
       ),
       const SizedBox(height: 6),
       Text(
-        level == 5
-            ? 'Level 5 · Vault Mimic I'
-            : 'Level $level · Match every relic pair',
+        'Level $level · ${(_levels.isEmpty ? null : _levels[_levelIndex].boss?.name) ?? 'Match every relic pair'}',
         textAlign: TextAlign.center,
         style: const TextStyle(color: cryptQuiet, fontSize: 12),
       ),
@@ -439,7 +469,12 @@ class _GameplayScreenState extends State<GameplayScreen> {
                 : 'No moves remaining',
             style: const TextStyle(color: cryptQuiet),
           ),
-        if (won && !more)
+        if (won && _game.run?.level.levelId == 10 && _game.cobaltUnlocked)
+          const Text(
+            'Cobalt Catacombs unlocked',
+            style: TextStyle(color: Color(0xff91dbff)),
+          )
+        else if (won && !more && _game.run?.level.chapter == 1)
           const Text(
             'Sunlit Crypt complete',
             style: TextStyle(color: cryptQuiet),

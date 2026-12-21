@@ -14,6 +14,7 @@ final class HapticsEngine {
   void lightTap() => _send(HapticFeedback.lightImpact);
   void mediumMatch() => _send(HapticFeedback.mediumImpact);
   void softRigidMismatch() => _send(HapticFeedback.selectionClick);
+  void bossWarning() => _send(HapticFeedback.mediumImpact);
   void heavyWin() => _send(HapticFeedback.heavyImpact);
 
   void _send(Future<void> Function() effect) {
