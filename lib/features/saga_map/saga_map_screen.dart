@@ -13,9 +13,11 @@ class SagaMapScreen extends StatefulWidget {
     super.key,
     required this.progress,
     required this.levels,
+    this.onClaim,
   });
   final SessionProgress progress;
   final List<LevelConfig> levels;
+  final Future<void> Function()? onClaim;
   @override
   State<SagaMapScreen> createState() => _SagaMapScreenState();
 }
@@ -57,16 +59,18 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
     super.dispose();
   }
 
-  void _claim(int id) {
+  Future<void> _claim(int id) async {
     final reward = progress.claim(id, DateTime.now());
     if (reward == null) return;
     setState(() {});
+    await widget.onClaim?.call();
+    if (!mounted) return;
     final booster = switch (reward.booster) {
       Booster.flash => 'Flash Peek',
       Booster.bossShield => 'Boss Shield',
       Booster.wildcard => 'Wildcard',
     };
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: _ink,

@@ -89,6 +89,21 @@ class MFlipGame extends FlameGame {
   int get coins => progress.coins;
   RunResult? result;
   VoidCallback? onChanged;
+  void Function(Map<String, Object?>? checkpoint, bool settled)? onCheckpoint;
+  void _checkpoint() {
+    final run = _run;
+    if (run == null) return;
+    if (result != null) {
+      onCheckpoint?.call(null, true);
+    } else if (onCheckpoint != null) {
+      final data = run.checkpoint();
+      if (data != null) onCheckpoint?.call(data, false);
+    }
+  }
+
+  void saveForSuspension() {
+    if (result == null) _checkpoint();
+  }
 
   GameStateMachine? get run => _run;
   List<VaultBoxComponent> get vaults => List.unmodifiable(_vaults);
@@ -163,14 +178,23 @@ class MFlipGame extends FlameGame {
     _setTheme(StageTheme.forChapter(level.chapter));
   }
 
-  void startRun(LevelConfig level, {required bool assist, int? seed}) {
+  void startRun(
+    LevelConfig level, {
+    required bool assist,
+    int? seed,
+    String runId = '',
+    GameStateMachine? restored,
+  }) {
     if (!isReady || _disposed || (_run != null && result == null)) return;
     prepareLevel(level);
-    final run = _run = GameStateMachine(
-      level,
-      seed: seed ?? _random.nextInt(2147483646),
-      assistMode: assist,
-    );
+    final run = _run =
+        restored ??
+        GameStateMachine(
+          level,
+          seed: seed ?? _random.nextInt(2147483646),
+          assistMode: assist,
+          runId: runId,
+        );
     final file = _riveFile;
     for (final slot in run.board.slots) {
       _vaults.add(
@@ -186,7 +210,14 @@ class MFlipGame extends FlameGame {
     }
     _layout();
     unawaited(world.addAll(_vaults));
-    _handle(run.start());
+    if (restored != null) reconcileAllVisualsFromBoardModel(run.board);
+    final sequence = run.resume();
+    if (sequence.isEmpty) {
+      _checkpoint();
+      onChanged?.call();
+    } else {
+      _handle(sequence);
+    }
   }
 
   bool canPick(int slotId) {
@@ -314,7 +345,10 @@ class MFlipGame extends FlameGame {
           sound.play(VaultSound.match, combo: comboStreak);
           haptics.mediumMatch();
         case GoldenPairAwarded():
-          progress.awardGolden(event);
+          progress.awardGolden(
+            event,
+            runId: run.runId.isEmpty ? null : run.runId,
+          );
           _goldEffect = 1.35;
         case PairMismatched(:final slotA, :final slotB, :final cue):
           _cue = _VisualCue(_CueKind.mismatch, cue, [slotA, slotB]);
@@ -362,7 +396,16 @@ class MFlipGame extends FlameGame {
           final moves = run.movesRemaining * 75;
           final time = (run.timeRemaining?.inSeconds ?? 0) * 10;
           final award = progress.unlocked(run.level.levelId)
-              ? progress.complete(run.level, event)
+              ? progress.complete(
+                  run.level,
+                  event,
+                  runId: run.runId.isEmpty ? null : run.runId,
+                  ranked: run.ranked,
+                  elapsed: run.ranked
+                      ? Duration(seconds: run.level.timerSec) -
+                            run.timeRemaining!
+                      : null,
+                )
               : event.coins; // Standalone encounter fixture outside campaign.
           result = (
             stars: stars,
@@ -377,6 +420,7 @@ class MFlipGame extends FlameGame {
           sound.play(VaultSound.win);
           haptics.heavyWin();
         case LevelLost(:final reason):
+          progress.winStreakCount = 0;
           result = (
             stars: 0,
             pairPoints: run.score,
@@ -391,6 +435,7 @@ class MFlipGame extends FlameGame {
       }
     }
     if (result != null) run.showSummary();
+    _checkpoint();
     onChanged?.call();
   }
 
@@ -450,6 +495,7 @@ class MFlipGame extends FlameGame {
           _handle(run.onPeekComplete(cue.cue));
         case _CueKind.first:
           run.onFlip1Complete(cue.cue);
+          _checkpoint();
           reconcileAllVisualsFromBoardModel(run.board);
         case _CueKind.second:
           _handle(run.onFlip2Complete(cue.cue));
@@ -569,6 +615,7 @@ class MFlipGame extends FlameGame {
     _disposed = true;
     isReady = false;
     onChanged = null;
+    onCheckpoint = null;
     onReconciled = null;
     _cue = null;
     _bursts.clear();

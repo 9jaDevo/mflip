@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Google Play Games on PC (shared AAB): the app must not require a
          touchscreen, so PCs with mouse/keyboard input remain eligible. -->
     <uses-feature

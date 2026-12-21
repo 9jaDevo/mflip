@@ -12,6 +12,18 @@ final class BossController {
     : _random = SeededRandom(seed + 104729),
       _blockSwap = blockSwap;
   final BossDefinition definition;
+  BossController.restore(
+    this.definition,
+    int randomState,
+    this._movesUntilSwap,
+    this._blockSwap,
+  ) : _random = SeededRandom.restore(randomState) {
+    if (_movesUntilSwap < 1 || _movesUntilSwap > definition.interval) {
+      throw const FormatException('Invalid boss cooldown');
+    }
+  }
+
+  int get randomState => _random.state;
   final SeededRandom _random;
   final BossSwapGuard? _blockSwap;
   int _movesUntilSwap = 0;

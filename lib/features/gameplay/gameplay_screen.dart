@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/local/feedback_preferences.dart';
+import '../../data/local/save_session.dart';
 import '../../engine/fsm/game_state_machine.dart';
 import '../../engine/models/game_events.dart';
 import '../../engine/models/level_config.dart';
@@ -29,7 +30,13 @@ enum StageAspect {
 }
 
 class GameplayScreen extends StatefulWidget {
-  const GameplayScreen({super.key, this.encounterFixture, this.progress});
+  const GameplayScreen({
+    super.key,
+    this.encounterFixture,
+    this.progress,
+    this.saves,
+  });
+  final SaveSession? saves;
   final SessionProgress? progress;
   final LevelConfig? encounterFixture;
 
@@ -39,7 +46,8 @@ class GameplayScreen extends StatefulWidget {
   State<GameplayScreen> createState() => _GameplayScreenState();
 }
 
-class _GameplayScreenState extends State<GameplayScreen> {
+class _GameplayScreenState extends State<GameplayScreen>
+    with WidgetsBindingObserver {
   static const _levelAsset = 'assets/levels/levels_1_to_20.json';
   late final _game = MFlipGame(progress: widget.progress);
   final _prefs = FeedbackPreferences();
@@ -52,12 +60,28 @@ class _GameplayScreenState extends State<GameplayScreen> {
   bool _settingsReady = false;
   bool _loadFailed = false;
   bool _refreshQueued = false;
+  GameStateMachine? _restore;
+  bool _restoreInvalid = false;
+  bool _suspended = false;
   Future<void> _saveQueue = Future.value();
 
   @override
   void initState() {
     super.initState();
     _game.onChanged = _refresh;
+    final saves = widget.saves;
+    if (saves != null) {
+      WidgetsBinding.instance.addObserver(this);
+      _assist = saves.assist;
+      saves.onCampaignChanged = _refresh;
+      _game.onCheckpoint = (data, settled) {
+        if (widget.encounterFixture == null &&
+            !(kDebugMode &&
+                const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0)) {
+          saves.checkpoint(data, settled: settled);
+        }
+      };
+    }
     unawaited(_loadLevels());
     unawaited(_loadPreferences());
   }
@@ -72,6 +96,7 @@ class _GameplayScreenState extends State<GameplayScreen> {
       _game.haptics.enabled = _haptics;
       _settingsReady = true;
     });
+    _refresh();
   }
 
   Future<void> _loadLevels() async {
@@ -91,9 +116,24 @@ class _GameplayScreenState extends State<GameplayScreen> {
       setState(() {
         _levels = levels;
         _levelIndex = fixture == null ? _game.progress.current - 1 : 0;
+        final saved = widget.saves?.activeRun;
+        if (fixture == null && saved != null) {
+          try {
+            final id = saved['levelId'] as int;
+            if (!_game.progress.unlocked(id)) {
+              throw const FormatException('Saved level locked');
+            }
+            _restore = GameStateMachine.restore(levels[id - 1], saved);
+            _levelIndex = id - 1;
+          } on Object {
+            _restoreInvalid = true;
+            widget.saves!.checkpoint(null);
+          }
+        }
         _game.prepareLevel(_levels[_levelIndex]);
         _loadFailed = false;
       });
+      _refresh();
     } on Object {
       if (mounted) setState(() => _loadFailed = true);
     }
@@ -104,13 +144,52 @@ class _GameplayScreenState extends State<GameplayScreen> {
     _refreshQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshQueued = false;
-      if (mounted) setState(() {});
+      if (mounted) {
+        if (_restore != null &&
+            !_suspended &&
+            _game.isReady &&
+            _settingsReady) {
+          final restored = _restore!;
+          _restore = null;
+          setState(() {
+            _preparing = false;
+            _game.startRun(
+              restored.level,
+              assist: restored.assistMode,
+              restored: restored,
+            );
+          });
+        } else {
+          setState(() {});
+        }
+      }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final saves = widget.saves!;
+    if (state == AppLifecycleState.resumed) {
+      _suspended = false;
+      _game.resumeEngine();
+      unawaited(saves.sync(refresh: true));
+      _refresh();
+    } else if (state != AppLifecycleState.detached || !_suspended) {
+      _suspended = true;
+      _game.pauseEngine();
+      _game.saveForSuspension();
+      unawaited(saves.repository?.flush());
+    }
+  }
+
+  @override
   void dispose() {
+    if (widget.saves != null) {
+      WidgetsBinding.instance.removeObserver(this);
+      widget.saves!.onCampaignChanged = null;
+    }
+    _game.onCheckpoint = null;
     _game.onChanged = null;
     super.dispose();
   }
@@ -126,6 +205,7 @@ class _GameplayScreenState extends State<GameplayScreen> {
         _levels[_levelIndex],
         assist: _assist,
         seed: fixtureMode ? 41 : null,
+        runId: widget.saves?.newRunId() ?? '',
       );
     });
   }
@@ -133,8 +213,16 @@ class _GameplayScreenState extends State<GameplayScreen> {
   Future<void> _map() async {
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
-        builder: (_) =>
-            SagaMapScreen(progress: _game.progress, levels: _levels),
+        builder: (_) => SagaMapScreen(
+          progress: _game.progress,
+          levels: _levels,
+          onClaim: widget.saves == null
+              ? null
+              : () async {
+                  await widget.saves!.persist();
+                  unawaited(widget.saves!.sync());
+                },
+        ),
       ),
     );
     if (!mounted) return;
@@ -430,7 +518,14 @@ class _GameplayScreenState extends State<GameplayScreen> {
       SwitchListTile(
         key: const ValueKey('assist-toggle'),
         value: _assist,
-        onChanged: (value) => setState(() => _assist = value),
+        onChanged: (value) {
+          setState(() => _assist = value);
+          final saves = widget.saves;
+          if (saves != null) {
+            saves.assist = value;
+            unawaited(saves.persist());
+          }
+        },
         contentPadding: EdgeInsets.zero,
         dense: true,
         title: const Text('Assist Mode', style: TextStyle(color: cryptText)),
@@ -440,6 +535,19 @@ class _GameplayScreenState extends State<GameplayScreen> {
         ),
       ),
       if (_assist) const AssistBadge(),
+      if (_restoreInvalid)
+        const Text(
+          'The suspended run could not be restored. Campaign progress is available.',
+        ),
+      if (widget.saves case final SaveSession saves)
+        ValueListenableBuilder<bool>(
+          valueListenable: saves.localError,
+          builder: (context, error, _) => error
+              ? const Text(
+                  'Local save unavailable. Progress may not survive closing the app.',
+                )
+              : const SizedBox.shrink(),
+        ),
       const SizedBox(height: 8),
       if (_loadFailed)
         OutlinedButton(

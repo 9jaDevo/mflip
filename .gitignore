@@ -57,3 +57,4 @@ key.properties
 local.properties
 google-services.json
 GoogleService-Info.plist
+mflip-firebase.local.json

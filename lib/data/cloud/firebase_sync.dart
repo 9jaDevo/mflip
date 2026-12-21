@@ -1,0 +1,116 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+
+import '../models/mflip_save_data.dart';
+import 'cloud_sync_service.dart';
+
+/// Cloud support is opt-in through build configuration. Demo projects only
+/// connect to the supplied local emulators.
+Future<CloudSyncService?> configureFirebase() async {
+  const host = String.fromEnvironment('MFLIP_FIREBASE_EMULATOR_HOST');
+  const project = String.fromEnvironment('MFLIP_FIREBASE_PROJECT_ID');
+  const apiKey = String.fromEnvironment('MFLIP_FIREBASE_API_KEY');
+  const appId = String.fromEnvironment('MFLIP_FIREBASE_APP_ID');
+  const sender = String.fromEnvironment('MFLIP_FIREBASE_SENDER_ID');
+  if (host.isEmpty &&
+      (project.isEmpty ||
+          project.startsWith('demo-') ||
+          apiKey.isEmpty ||
+          appId.isEmpty ||
+          sender.isEmpty)) {
+    return null;
+  }
+  final app = await Firebase.initializeApp(
+    options: host.isNotEmpty
+        ? const FirebaseOptions(
+            apiKey: 'demo-api-key',
+            appId: '1:1234567890:android:0000000000000000',
+            messagingSenderId: '1234567890',
+            projectId: 'demo-mflip-phase5b',
+          )
+        : const FirebaseOptions(
+            apiKey: apiKey,
+            appId: appId,
+            messagingSenderId: sender,
+            projectId: project,
+          ),
+  );
+  final auth = FirebaseAuth.instanceFor(app: app);
+  final firestore = FirebaseFirestore.instanceFor(app: app);
+  if (host.isNotEmpty) {
+    await auth.useAuthEmulator(host, 9099, automaticHostMapping: false);
+    firestore.settings = const Settings(persistenceEnabled: false);
+    firestore.useFirestoreEmulator(host, 8080, automaticHostMapping: false);
+  }
+  return CloudSyncService(
+    FirebasePlayerAuth(auth),
+    FirestoreCampaignRepository(firestore),
+  );
+}
+
+final class FirebasePlayerAuth implements PlayerAuth {
+  const FirebasePlayerAuth(this.auth);
+  final FirebaseAuth auth;
+
+  static PlayerIdentity _identity(User user) => (
+    uid: user.uid,
+    provider: user.isAnonymous
+        ? 'anonymous'
+        : user.providerData.firstOrNull?.providerId ?? 'linked',
+  );
+
+  @override
+  Future<PlayerIdentity?> authenticate() async {
+    final user = auth.currentUser ?? (await auth.signInAnonymously()).user;
+    return user == null ? null : _identity(user);
+  }
+
+  @override
+  Future<PlayerIdentity> link(AccountLinkRequest request) async {
+    final user = auth.currentUser;
+    if (user == null) throw StateError('No authenticated player to link');
+    final credential = switch (request.provider) {
+      AccountProvider.playGames => PlayGamesAuthProvider.credential(
+        serverAuthCode: request.token,
+      ),
+      AccountProvider.apple => OAuthProvider(
+        'apple.com',
+      ).credential(idToken: request.token, rawNonce: request.rawNonce),
+    };
+    final linked = (await user.linkWithCredential(credential)).user;
+    if (linked == null || linked.uid != user.uid) {
+      throw StateError('Account link changed player identity');
+    }
+    return _identity(linked);
+  }
+}
+
+final class FirestoreCampaignRepository implements CampaignCloudRepository {
+  const FirestoreCampaignRepository(this.firestore);
+  final FirebaseFirestore firestore;
+  @override
+  Future<CampaignData> merge(String uid, CampaignData local) {
+    final ref = firestore.collection('phase5Progress').doc(uid);
+    return firestore.runTransaction((transaction) async {
+      final remote = (await transaction.get(ref)).data();
+      if (remote != null && remote['schemaVersion'] != 1) {
+        throw const FormatException('Unknown cloud save version');
+      }
+      final merged = remote == null
+          ? local
+          : local.merge(
+              CampaignData.fromJson(readObject(remote['progression'])),
+            );
+      if (remote == null ||
+          canonicalJson(remote['progression']) !=
+              canonicalJson(merged.toJson())) {
+        transaction.set(ref, {
+          'schemaVersion': 1,
+          'progression': merged.toJson(),
+        });
+      }
+      return merged;
+    }, timeout: const Duration(seconds: 12));
+  }
+}

@@ -4,9 +4,10 @@ A 2.5D mystery-box and vault matching puzzle game, built with **Flutter + Flame 
 
 Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026 (Event Mini Game category).
 
-> **Phase 5A** covers Levels 1–20 in Sunlit Crypt and Cobalt Catacombs.
+> **Phase 5B** covers Levels 1–20 in Sunlit Crypt and Cobalt Catacombs.
 > Open Saga Map before a run or from the results panel. Campaign progress,
-> rewards and claims reset when the app process ends.
+> rewards and claims are saved locally. See the [Phase 5B guide](docs/phase-5b.md)
+> for resume behavior and Firebase configuration.
 
 ## Campaign tuning
 
@@ -30,7 +31,7 @@ Clearing chapter nodes 3, 7 and 10 opens each corresponding chest for one
 claim. Provisional rewards are 150/250/400 coins, one Flash Peek/Boss
 Shield/Wildcard respectively and 15/20/30 minutes of Unlimited Vault Keys.
 Time stacks from the later of claim time and the previous expiry. Boosters
-and key time are session inventory only. No energy gate or booster activation
+and key time are persisted locally. No energy gate or booster activation
 is included. The golden pair pays once per run on match, including on replays.
 
 ## Architecture

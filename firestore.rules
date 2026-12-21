@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /phase5Progress/{uid} {
+      function ownsSave() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow get: if ownsSave();
+      allow create, update: if ownsSave()
+        && request.resource.data.keys().hasOnly(['schemaVersion', 'progression'])
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.progression.keys().hasOnly([
+          'highestUnlockedLevel', 'levels', 'claimedMilestoneChests', 'unlockedAchievements'
+        ])
+        && request.resource.data.progression.highestUnlockedLevel is int
+        && request.resource.data.progression.highestUnlockedLevel >= 1
+        && request.resource.data.progression.highestUnlockedLevel <= 20
+        && request.resource.data.progression.levels is map
+        && request.resource.data.progression.levels.size() <= 20
+        && request.resource.data.progression.claimedMilestoneChests is list
+        && request.resource.data.progression.claimedMilestoneChests.size() <= 6
+        && request.resource.data.progression.unlockedAchievements is list
+        && request.resource.data.progression.unlockedAchievements.size() <= 128;
+    }
+  }
+}

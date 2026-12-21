@@ -56,6 +56,66 @@ final class BoardModel {
     ]);
   }
 
+  factory BoardModel.restore(int rows, int cols, List<VaultSlot> slots) {
+    validateDimensions(rows, cols);
+    if (slots.length != rows * cols) {
+      throw const FormatException('Invalid slot count');
+    }
+    final relics = <RelicType, List<VaultSlot>>{};
+    for (var id = 0; id < slots.length; id++) {
+      final slot = slots[id];
+      if (slot.slotId != id ||
+          (slot.modifier == SlotModifier.chained &&
+              slot.state != SlotState.faceDown)) {
+        throw const FormatException('Invalid slot checkpoint');
+      }
+      (relics[slot.relicId] ??= []).add(slot);
+    }
+    if (relics.values.any(
+      (pair) =>
+          pair.length != 2 ||
+          (pair.first.state == SlotState.matched) !=
+              (pair.last.state == SlotState.matched),
+    )) {
+      throw const FormatException('Invalid relic pairs');
+    }
+    final free = slots
+        .where(
+          (slot) =>
+              slot.state != SlotState.matched &&
+              slot.modifier != SlotModifier.chained,
+        )
+        .map((slot) => slot.slotId)
+        .toSet();
+    final chained = slots
+        .where((slot) => slot.modifier == SlotModifier.chained)
+        .toList();
+    // Validate that the remaining dependency graph can be unlocked.
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (final slot in chained) {
+        if (free.contains(slot.slotId)) continue;
+        if (free.any(
+          (id) =>
+              _adjacent(id, slot.slotId, cols) &&
+              relics[slots[id].relicId]!.every(
+                (mate) =>
+                    free.contains(mate.slotId) ||
+                    mate.state == SlotState.faceUpTemp,
+              ),
+        )) {
+          free.add(slot.slotId);
+          changed = true;
+        }
+      }
+    }
+    if (chained.any((slot) => !free.contains(slot.slotId))) {
+      throw const FormatException('Deadlocked chains');
+    }
+    return BoardModel._(rows, cols, slots);
+  }
+
   final int rows;
   final int cols;
   final List<VaultSlot> slots;

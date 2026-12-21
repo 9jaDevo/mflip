@@ -8,9 +8,83 @@ enum Booster { flash, bossShield, wildcard }
 
 typedef ChestReward = ({int coins, Booster booster, Duration unlimitedKeys});
 
-/// Ephemeral player inventory and campaign record. No clock or storage access.
+typedef LevelRecord = ({
+  int stars,
+  int bestScore,
+  int? bestTimeMicros,
+  bool ranked,
+});
+
+/// Mutable campaign state. Persistence captures detached copies of its values.
 final class SessionProgress {
-  final _stars = <int, int>{};
+  final _ranked = <int, LevelRecord>{};
+  final _assist = <int, LevelRecord>{};
+  final _rewardIds = <String>{};
+  final _achievements = <String>{};
+  int _highest = 1;
+  int vaultKeys = 5;
+  int winStreakCount = 0;
+  Map<int, LevelRecord> get ranked => Map.unmodifiable(_ranked);
+  Map<int, LevelRecord> get unranked => Map.unmodifiable(_assist);
+  Set<int> get claimedChests => Set.unmodifiable(_claims);
+  Set<String> get achievements => Set.unmodifiable(_achievements);
+  Set<String> get settledRewards => Set.unmodifiable(_rewardIds);
+
+  void restoreLocal({
+    required int coins,
+    required int keys,
+    required int streak,
+    required Map<Booster, int> boosters,
+    required DateTime? keysUntil,
+    required Set<String> rewardIds,
+  }) {
+    _coins = coins;
+    vaultKeys = keys;
+    winStreakCount = streak;
+    _boosters
+      ..clear()
+      ..addAll(boosters);
+    _keysUntil = keysUntil;
+    _rewardIds
+      ..clear()
+      ..addAll(rewardIds);
+  }
+
+  void mergeCampaign({
+    required int highest,
+    required Map<int, LevelRecord> ranked,
+    required Map<int, LevelRecord> unranked,
+    required Set<int> claims,
+    required Set<String> achievements,
+  }) {
+    if (highest > _highest) _highest = highest;
+    for (final entry in ranked.entries) {
+      _ranked[entry.key] = best(_ranked[entry.key], entry.value);
+    }
+    for (final entry in unranked.entries) {
+      _assist[entry.key] = best(_assist[entry.key], entry.value);
+    }
+    _claims.addAll(claims);
+    _achievements.addAll(achievements);
+  }
+
+  static LevelRecord best(LevelRecord? earlier, LevelRecord candidate) {
+    if (earlier == null) return candidate;
+    final a = earlier.bestTimeMicros, b = candidate.bestTimeMicros;
+    return (
+      stars: earlier.stars > candidate.stars ? earlier.stars : candidate.stars,
+      bestScore: earlier.bestScore > candidate.bestScore
+          ? earlier.bestScore
+          : candidate.bestScore,
+      bestTimeMicros: a == null
+          ? b
+          : b == null || a < b
+          ? a
+          : b,
+      ranked: candidate.ranked,
+    );
+  }
+
   final _claims = <int>{};
   final _boosters = <Booster, int>{};
   int _coins = 500;
@@ -18,21 +92,34 @@ final class SessionProgress {
   int boosterCount(Booster type) => _boosters[type] ?? 0;
   DateTime? _keysUntil;
   DateTime? get unlimitedKeysUntilUtc => _keysUntil;
-  int stars(int level) => _stars[level] ?? 0;
-  int get current => (_stars.length + 1).clamp(1, 20);
+  int stars(int level) {
+    final ranked = _ranked[level]?.stars ?? 0,
+        assist = _assist[level]?.stars ?? 0;
+    return ranked > assist ? ranked : assist;
+  }
+
+  int get current => _highest;
   bool unlocked(int level) => level >= 1 && level <= current;
 
   // Weak keys guard replay of the same event without retaining old runs.
   final _settled = Expando<bool>();
-  void awardGolden(GoldenPairAwarded reward) {
+  void awardGolden(GoldenPairAwarded reward, {String? runId}) {
+    if (runId != null && !_rewardIds.add('golden:$runId')) return;
     if (_settled[reward] == true) return;
     _settled[reward] = true;
     _coins += reward.coins;
   }
 
-  int complete(LevelConfig level, LevelWon win) {
+  int complete(
+    LevelConfig level,
+    LevelWon win, {
+    String? runId,
+    bool ranked = true,
+    Duration? elapsed,
+  }) {
     final id = level.levelId;
     if (!unlocked(id)) throw StateError('Level locked');
+    if (runId != null && !_rewardIds.add('clear:$runId')) return 0;
     final previous = stars(id);
     final award = previous == 0
         ? (level.isBoss ? 250 : win.coins)
@@ -41,7 +128,15 @@ final class SessionProgress {
         : previous == 3
         ? 0
         : 10;
-    if (win.stars > previous) _stars[id] = win.stars;
+    final records = ranked ? _ranked : _assist;
+    records[id] = best(records[id], (
+      stars: win.stars,
+      bestScore: win.score,
+      bestTimeMicros: ranked ? elapsed?.inMicroseconds : null,
+      ranked: ranked,
+    ));
+    if (id == current && id < 20) _highest++;
+    winStreakCount++;
     _coins += award;
     return award;
   }
@@ -75,6 +170,7 @@ final class SessionProgress {
   ChestReward? claim(int level, DateTime now) {
     if (chest(level) != ChestState.ready) return null;
     final loot = reward(level)!;
+    if (!_rewardIds.add('chest:$level')) return null;
     _claims.add(level);
     _coins += loot.coins;
     _boosters[loot.booster] = boosterCount(loot.booster) + 1;

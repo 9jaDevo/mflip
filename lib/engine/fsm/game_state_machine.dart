@@ -3,6 +3,7 @@ import '../boss/boss_definition.dart';
 import '../models/board_model.dart';
 import '../models/game_events.dart';
 import '../models/level_config.dart';
+import '../models/relic_type.dart';
 import '../models/seeded_random.dart';
 import '../models/vault_slot.dart';
 import '../scoring/score_calculator.dart';
@@ -44,6 +45,7 @@ final class GameStateMachine {
     required int seed,
     this.assistMode = false,
     BossSwapGuard? blockBossSwap,
+    this.runId = '',
   }) : startingMoves = assistMode ? (level.moves * 7 + 4) ~/ 5 : level.moves,
        _timeRemaining = assistMode ? null : Duration(seconds: level.timerSec),
        _board = BoardModel.seeded(
@@ -67,6 +69,167 @@ final class GameStateMachine {
   static const _mismatchDuration = Duration(milliseconds: 550);
   static const _flashDuration = Duration(seconds: 2);
   static const _assistPeek = Duration(seconds: 5);
+
+  final String runId;
+  int _flashUses = 0;
+
+  /// Captures input states, a fresh peek, or a resolved pair with a pending
+  /// deterministic swap. A swap resumes from its warning with a fresh cue.
+  Map<String, Object?>? checkpoint() {
+    final stable = switch (_phase) {
+      GamePhase.levelInit || GamePhase.initialPeek => 'initialPeek',
+      GamePhase.awaitingFirstPick => 'awaitingFirstPick',
+      GamePhase.awaitingSecondPick => 'awaitingSecondPick',
+      GamePhase.flashActive => _flashReturnPhase!.name,
+      GamePhase.bossTurn => 'bossTurn',
+      _ => null,
+    };
+    if (stable == null) return null;
+    final time = _timeRemaining;
+    return {
+      'runId': runId,
+      'levelId': level.levelId,
+      'assist': assistMode,
+      'phase': stable,
+      'movesRemaining': _movesRemaining,
+      'timerSecondsRemaining': time == null
+          ? null
+          : time.inMicroseconds / 1000000,
+      'comboStreak': _comboStreak,
+      'maxCombo': _maxCombo,
+      'score': _score,
+      'firstSlot': _firstSlot,
+      'bossHpRemaining': bossHp,
+      'bossCooldown': movesUntilBossSwap,
+      'bossRandom': _boss?.randomState,
+      'tremorRandom': _tremor?.state,
+      'swapTargets': _swapTargets,
+      'goldCoins': _goldCoins,
+      'flashUsesThisLevel': _flashUses,
+      'slots': [
+        for (final slot in _board.slots)
+          {
+            'slotId': slot.slotId,
+            'relicId': slot.relicId.name,
+            'state': slot.state.name,
+            'modifier': slot.modifier.name,
+          },
+      ],
+    };
+  }
+
+  factory GameStateMachine.restore(
+    LevelConfig level,
+    Map<String, Object?> data,
+  ) {
+    if (data['levelId'] != level.levelId) {
+      throw const FormatException('Wrong checkpoint level');
+    }
+    final run = GameStateMachine(
+      level,
+      seed: 0,
+      assistMode: data['assist'] as bool,
+      runId: data['runId'] as String,
+    );
+    final phase = GamePhase.values.byName(data['phase'] as String);
+    final slots = (data['slots'] as List<Object?>)
+        .cast<Map<String, Object?>>()
+        .map(
+          (slot) => VaultSlot(
+            slotId: slot['slotId'] as int,
+            relicId: RelicType.values.byName(slot['relicId'] as String),
+            state: SlotState.values.byName(slot['state'] as String),
+            modifier: SlotModifier.values.byName(slot['modifier'] as String),
+          ),
+        )
+        .toList();
+    run._board = BoardModel.restore(level.rows, level.cols, slots);
+    run._movesRemaining = data['movesRemaining'] as int;
+    final seconds = data['timerSecondsRemaining'] as num?;
+    run._timeRemaining = seconds == null
+        ? null
+        : Duration(microseconds: (seconds * 1000000).round());
+    run._comboStreak = data['comboStreak'] as int;
+    run._maxCombo = data['maxCombo'] as int;
+    run._score = data['score'] as int;
+    run._firstSlot = data['firstSlot'] as int?;
+    final boss = run.boss;
+    final bossState = data['bossRandom'] as int?;
+    final cooldown = data['bossCooldown'] as int;
+    if (boss != null && bossState != null) {
+      run._boss = BossController.restore(boss, bossState, cooldown, null);
+    } else if (boss != null || bossState != null || cooldown != 0) {
+      throw const FormatException('Invalid boss state');
+    }
+    final tremorState = data['tremorRandom'] as int?;
+    run._tremor = tremorState == null
+        ? null
+        : SeededRandom.restore(tremorState);
+    run._swapTargets = List.unmodifiable(
+      (data['swapTargets'] as List<Object?>).cast<int>(),
+    );
+    run._goldCoins = data['goldCoins'] as int;
+    run._flashUses = data['flashUsesThisLevel'] as int;
+    final revealed = slots
+        .where((s) => s.state == SlotState.faceUpTemp)
+        .map((s) => s.slotId);
+    if (run.runId.isEmpty ||
+        run.board.isCleared ||
+        run._movesRemaining < 1 ||
+        run._movesRemaining >
+            run.startingMoves + (run._goldCoins == 75 ? 2 : 0) ||
+        (seconds == null) != run.assistMode ||
+        (seconds != null && (seconds <= 0 || seconds > level.timerSec)) ||
+        run._comboStreak < 0 ||
+        run._maxCombo < run._comboStreak ||
+        run._maxCombo > run.board.pairsMatched ||
+        run._score < 0 ||
+        run._flashUses < 0 ||
+        (run._goldCoins != 0 &&
+            (run._goldCoins != 75 ||
+                slots
+                        .where(
+                          (s) =>
+                              s.state == SlotState.matched &&
+                              s.modifier == SlotModifier.golden,
+                        )
+                        .length !=
+                    2)) ||
+        (tremorState != null) !=
+            (level.tremor &&
+                run.board.pairsMatched < run.board.totalPairs ~/ 2) ||
+        data['bossHpRemaining'] != run.bossHp ||
+        ![
+          GamePhase.initialPeek,
+          GamePhase.awaitingFirstPick,
+          GamePhase.awaitingSecondPick,
+          GamePhase.bossTurn,
+        ].contains(phase) ||
+        (phase == GamePhase.awaitingSecondPick
+            ? revealed.length != 1 || revealed.single != run._firstSlot
+            : revealed.isNotEmpty || run._firstSlot != null) ||
+        (phase == GamePhase.bossTurn
+            ? run._swapTargets.length < 2 ||
+                  (boss == null && !level.tremor) ||
+                  !run._swapTargets.every(run.board.canReveal) ||
+                  run._swapTargets.toSet().length != run._swapTargets.length
+            : run._swapTargets.isNotEmpty)) {
+      throw const FormatException('Inconsistent gameplay checkpoint');
+    }
+    run._phase = phase == GamePhase.initialPeek ? GamePhase.levelInit : phase;
+    return run;
+  }
+
+  List<GameEvent> resume() => switch (_phase) {
+    GamePhase.levelInit => start(),
+    GamePhase.bossTurn when _pendingCue == null => [
+      BossTelegraphStarted(
+        _swapTargets,
+        _beginAnimation(GamePhase.bossTurn, BossDefinition.telegraphDuration),
+      ),
+    ],
+    _ => const [],
+  };
 
   final LevelConfig level;
   final bool assistMode;
@@ -233,6 +396,7 @@ final class GameStateMachine {
 
   List<GameEvent> flashPeek() {
     if (isInputLocked) return const [];
+    _flashUses++;
     _flashReturnPhase = _phase;
     final cue = _beginAnimation(GamePhase.flashActive, _flashDuration);
     return [FlashPeekStarted(cue)];

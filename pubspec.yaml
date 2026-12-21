@@ -25,6 +25,9 @@ dependencies:
   flutter_riverpod: ^3.3.2
 
   # Persistence & sync (lib/data/)
+  firebase_core: 4.1.1
+  firebase_auth: 6.1.0
+  cloud_firestore: 6.0.2
   path_provider: ^2.1.6
   shared_preferences: ^2.5.5
 
