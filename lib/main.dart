@@ -1,24 +1,59 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'data/cloud/firebase_sync.dart';
 import 'data/local/save_session.dart';
+import 'services/monetization/admob_service.dart';
+import 'services/monetization/monetization_session.dart';
+import 'services/monetization/revenuecat_catalog.dart';
+import 'services/monetization/wallet_client.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final saves = await SaveSession.open();
-  runApp(ProviderScope(child: MFlipApp(saves: saves)));
+  const useAds = bool.fromEnvironment('MFLIP_QA_ADS');
+  const endpoint = String.fromEnvironment('MFLIP_QA_WALLET_URL');
+  const key = String.fromEnvironment('MFLIP_RC_TEST_KEY');
+  MonetizationSession? monetization;
+  if (!kReleaseMode &&
+      (useAds || endpoint.isNotEmpty) &&
+      await AdMobService.supported()) {
+    final uri = FirebaseWalletClient.qaEndpoint(endpoint);
+    monetization = MonetizationSession(
+      saves,
+      ads: AdMobService(
+        enabled: useAds,
+        ios: defaultTargetPlatform == TargetPlatform.iOS,
+      ),
+      wallet: uri == null ? null : FirebaseWalletClient(uri),
+      catalog: key.startsWith('test_') && uri != null
+          ? RevenueCatCatalog(key)
+          : null,
+    );
+  }
+  runApp(
+    ProviderScope(
+      child: MFlipApp(saves: saves, monetization: monetization),
+    ),
+  );
   unawaited(saves.persist());
-  unawaited(_connect(saves));
+  unawaited(_connect(saves, monetization));
 }
 
-Future<void> _connect(SaveSession saves) async {
+Future<void> _connect(
+  SaveSession saves,
+  MonetizationSession? monetization,
+) async {
   try {
     saves.cloud = await configureFirebase();
     await saves.sync();
+    await monetization?.refresh();
+    await monetization?.recoverAction();
+    await monetization?.recoverReward();
   } on Exception {
     // Local gameplay remains available when Firebase cannot initialize.
   }

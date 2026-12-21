@@ -14,7 +14,10 @@ import '../../engine/progression/session_progress.dart';
 import '../../game/components/boss_hud.dart';
 import '../../game/mflip_game.dart';
 import '../../game/themes/stage_theme.dart';
+import '../../services/monetization/contracts.dart';
+import '../../services/monetization/monetization_session.dart';
 import '../saga_map/saga_map_screen.dart';
+import '../settings/monetization_qa_panel.dart';
 import 'boss_encounter_fixture.dart';
 import 'gameplay_hud.dart';
 
@@ -35,8 +38,10 @@ class GameplayScreen extends StatefulWidget {
     this.encounterFixture,
     this.progress,
     this.saves,
+    this.monetization,
   });
   final SaveSession? saves;
+  final MonetizationSession? monetization;
   final SessionProgress? progress;
   final LevelConfig? encounterFixture;
 
@@ -49,7 +54,10 @@ class GameplayScreen extends StatefulWidget {
 class _GameplayScreenState extends State<GameplayScreen>
     with WidgetsBindingObserver {
   static const _levelAsset = 'assets/levels/levels_1_to_20.json';
-  late final _game = MFlipGame(progress: widget.progress);
+  late final _game = MFlipGame(
+    progress: widget.progress,
+    useLocalEconomy: widget.saves != null,
+  );
   final _prefs = FeedbackPreferences();
   List<LevelConfig> _levels = const [];
   int _levelIndex = 0;
@@ -63,12 +71,23 @@ class _GameplayScreenState extends State<GameplayScreen>
   GameStateMachine? _restore;
   bool _restoreInvalid = false;
   bool _suspended = false;
+  bool _startingTransition = false;
+  bool _preparedAfterL1 = false;
+  bool _rewardBusy = false;
   Future<void> _saveQueue = Future.value();
 
   @override
   void initState() {
     super.initState();
     _game.onChanged = _refresh;
+    widget.monetization?.applyContinue = (attempt) {
+      final run = _game.run;
+      if (run == null || run.runId != attempt) return false;
+      return run.continued || _game.continueFromVerifiedReward();
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_prepareAds());
+    });
     final saves = widget.saves;
     if (saves != null) {
       WidgetsBinding.instance.addObserver(this);
@@ -79,6 +98,9 @@ class _GameplayScreenState extends State<GameplayScreen>
             !(kDebugMode &&
                 const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0)) {
           saves.checkpoint(data, settled: settled);
+          if (settled && !_preparedAfterL1 && saves.progress.stars(1) > 0) {
+            unawaited(_prepareAds());
+          }
         }
       };
     }
@@ -124,6 +146,7 @@ class _GameplayScreenState extends State<GameplayScreen>
               throw const FormatException('Saved level locked');
             }
             _restore = GameStateMachine.restore(levels[id - 1], saved);
+            widget.monetization?.abandonContinue();
             _levelIndex = id - 1;
           } on Object {
             _restoreInvalid = true;
@@ -159,6 +182,7 @@ class _GameplayScreenState extends State<GameplayScreen>
               restored: restored,
             );
           });
+          unawaited(widget.monetization?.recoverReward());
         } else {
           setState(() {});
         }
@@ -174,6 +198,8 @@ class _GameplayScreenState extends State<GameplayScreen>
       _suspended = false;
       _game.resumeEngine();
       unawaited(saves.sync(refresh: true));
+      unawaited(_recoverTransactions());
+      unawaited(_prepareAds());
       _refresh();
     } else if (state != AppLifecycleState.detached || !_suspended) {
       _suspended = true;
@@ -189,6 +215,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       WidgetsBinding.instance.removeObserver(this);
       widget.saves!.onCampaignChanged = null;
     }
+    widget.monetization?.applyContinue = null;
     _game.onCheckpoint = null;
     _game.onChanged = null;
     super.dispose();
@@ -198,6 +225,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     if (!_game.isReady || !_settingsReady || _levels.isEmpty) return;
     setState(() {
       _preparing = false;
+      widget.monetization?.abandonContinue();
       final fixtureMode =
           widget.encounterFixture != null ||
           (kDebugMode && const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0);
@@ -211,6 +239,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   Future<void> _map() async {
+    if (!await _naturalTransition(LevelTransition.map) || !mounted) return;
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => SagaMapScreen(
@@ -241,13 +270,79 @@ class _GameplayScreenState extends State<GameplayScreen>
     label: const Text('Saga Map'),
   );
 
-  void _next() {
+  Future<void> _next() async {
     if (_levelIndex + 1 >= _levels.length) return;
+    if (!await _naturalTransition(LevelTransition.next) || !mounted) return;
     setState(() {
       _levelIndex++;
       _game.prepareLevel(_levels[_levelIndex]);
       _preparing = true;
     });
+  }
+
+  Future<void> _prepareAds() async {
+    final completed = _game.progress.stars(1) > 0;
+    if (completed) _preparedAfterL1 = true;
+    await widget.monetization?.ads.prepare(completedLevelOne: completed);
+  }
+
+  Future<void> _recoverTransactions() async {
+    final service = widget.monetization;
+    if (service == null) return;
+    await service.refresh();
+    await service.recoverAction();
+    await service.recoverReward();
+    if (mounted) _refresh();
+  }
+
+  Future<bool> _naturalTransition(LevelTransition transition) async {
+    if (_startingTransition || _rewardBusy) return false;
+    final game = _game.run;
+    final result = _game.result;
+    final service = widget.monetization;
+    if (_preparing || game == null || result == null || service == null) {
+      return true;
+    }
+    _startingTransition = true;
+    try {
+      await service.naturalTransition(
+        game.level.levelId,
+        transition,
+        () =>
+            mounted &&
+            identical(_game.run, game) &&
+            identical(_game.result, result) &&
+            !_preparing,
+      );
+      return mounted &&
+          identical(_game.run, game) &&
+          identical(_game.result, result) &&
+          !_preparing;
+    } finally {
+      _startingTransition = false;
+    }
+  }
+
+  Future<void> _reward(RewardPlacement placement) async {
+    final service = widget.monetization, run = _game.run;
+    if (service == null || run == null || _rewardBusy || _startingTransition) {
+      return;
+    }
+    setState(() => _rewardBusy = true);
+    try {
+      final status = await service.rewarded(
+        placement,
+        attempt: run.runId,
+        originalCoins: _game.doubleEligibleCoins,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(status)));
+      }
+    } finally {
+      if (mounted) setState(() => _rewardBusy = false);
+    }
   }
 
   void _settings() {
@@ -258,34 +353,64 @@ class _GameplayScreenState extends State<GameplayScreen>
           builder: (context, updateDialog) => AlertDialog(
             backgroundColor: const Color(0xFF352330),
             title: const Text('Feedback settings'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Mute sound'),
-                  value: _muted,
-                  onChanged: (value) {
-                    updateDialog(() => _muted = value);
-                    _game.sound.setMuted(value);
-                    _saveQueue = _saveQueue.then((_) => _prefs.setMuted(value));
-                    unawaited(_saveQueue);
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Haptics'),
-                  value: _haptics,
-                  onChanged: (value) {
-                    updateDialog(() => _haptics = value);
-                    _game.haptics.enabled = value;
-                    _saveQueue = _saveQueue.then(
-                      (_) => _prefs.setHaptics(value),
-                    );
-                    unawaited(_saveQueue);
-                  },
-                ),
-              ],
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Mute sound'),
+                    value: _muted,
+                    onChanged: (value) {
+                      updateDialog(() => _muted = value);
+                      _game.sound.setMuted(value);
+                      _saveQueue = _saveQueue.then(
+                        (_) => _prefs.setMuted(value),
+                      );
+                      unawaited(_saveQueue);
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Haptics'),
+                    value: _haptics,
+                    onChanged: (value) {
+                      updateDialog(() => _haptics = value);
+                      _game.haptics.enabled = value;
+                      _saveQueue = _saveQueue.then(
+                        (_) => _prefs.setHaptics(value),
+                      );
+                      unawaited(_saveQueue);
+                    },
+                  ),
+                  if (widget.monetization
+                      case final MonetizationSession service) ...[
+                    TextButton(
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final opened = await service.ads.privacySettings();
+                        if (!opened && mounted) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'No privacy options currently available',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text('Privacy Settings'),
+                    ),
+                    TextButton(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => MonetizationQaPanel(service: service),
+                      ),
+                      child: const Text('Monetization QA'),
+                    ),
+                  ],
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -306,7 +431,10 @@ class _GameplayScreenState extends State<GameplayScreen>
     final result = _preparing ? null : _game.result;
     final phase = run?.phase;
     final canFlash =
-        !_preparing && result == null && run?.isInputLocked == false;
+        !_preparing &&
+        result == null &&
+        run?.isInputLocked == false &&
+        (_game.flashPrice == null || _game.coins >= _game.flashPrice!);
 
     return Scaffold(
       backgroundColor: const Color(0xFF0D0912),
@@ -416,7 +544,11 @@ class _GameplayScreenState extends State<GameplayScreen>
                                         Icons.bolt_rounded,
                                         size: 18,
                                       ),
-                                      label: const Text('Flash Peek'),
+                                      label: Text(switch (_game.flashPrice) {
+                                        null => 'Flash Peek',
+                                        0 => 'Flash Peek · Free',
+                                        final price => 'Flash Peek · $price',
+                                      }),
                                     ),
                                   ],
                                 ),
@@ -680,7 +812,27 @@ class _GameplayScreenState extends State<GameplayScreen>
           alignment: WrapAlignment.center,
           spacing: 8,
           children: [
-            OutlinedButton(onPressed: _start, child: const Text('Retry')),
+            if (widget.monetization?.supportsVerifiedAds == true &&
+                !_rewardBusy) ...[
+              if (!won && _game.run?.canContinue == true)
+                OutlinedButton(
+                  onPressed: () => _reward(RewardPlacement.continueRun),
+                  child: const Text('Watch ad to continue'),
+                ),
+              if (won &&
+                  _game.doubleEligibleCoins > 0 &&
+                  !_game.progress.settledRewards.contains(
+                    'double:${_game.run?.runId ?? ''}',
+                  ))
+                OutlinedButton(
+                  onPressed: () => _reward(RewardPlacement.doubleClear),
+                  child: const Text('Watch ad to double clear coins'),
+                ),
+            ],
+            OutlinedButton(
+              onPressed: _rewardBusy ? null : _start,
+              child: const Text('Retry'),
+            ),
             if (_levels.length > 1) _mapButton,
             if (won && more)
               FilledButton(onPressed: _next, child: const Text('Next Level')),

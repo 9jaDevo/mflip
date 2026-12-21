@@ -34,6 +34,9 @@ dependencies:
   # Pure Dart, allowed inside lib/engine/ (see lib/engine/engine_boundary.dart)
   crypto: ^3.0.8
   equatable: ^3.0.0
+  google_mobile_ads: 6.0.0
+  purchases_flutter: 10.14.0
+  app_tracking_transparency: 2.0.6+1
 
 dev_dependencies:
   analyzer: ^8.4.1

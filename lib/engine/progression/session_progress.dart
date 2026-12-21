@@ -1,6 +1,6 @@
 import '../models/game_events.dart';
 import '../models/level_config.dart';
-import '../scoring/score_calculator.dart';
+import '../scoring/economy_rules.dart';
 
 enum ChestState { locked, ready, claimed }
 
@@ -87,7 +87,7 @@ final class SessionProgress {
 
   final _claims = <int>{};
   final _boosters = <Booster, int>{};
-  int _coins = 500;
+  int _coins = EconomyRules.startingCoins;
   int get coins => _coins;
   int boosterCount(Booster type) => _boosters[type] ?? 0;
   DateTime? _keysUntil;
@@ -103,11 +103,43 @@ final class SessionProgress {
 
   // Weak keys guard replay of the same event without retaining old runs.
   final _settled = Expando<bool>();
-  void awardGolden(GoldenPairAwarded reward, {String? runId}) {
-    if (runId != null && !_rewardIds.add('golden:$runId')) return;
-    if (_settled[reward] == true) return;
+  int awardGolden(GoldenPairAwarded reward, {String? runId, int? levelId}) {
+    if (_settled[reward] == true) return 0;
+    if (levelId != null) {
+      final alreadyPaid = _rewardIds.any((key) => key.startsWith('golden:'));
+      if (alreadyPaid || !_rewardIds.add('golden-level:$levelId')) return 0;
+      if (runId != null) _rewardIds.add('golden-award:$runId');
+    } else if (runId != null && !_rewardIds.add('golden:$runId')) {
+      return 0;
+    }
     _settled[reward] = true;
     _coins += reward.coins;
+    return reward.coins;
+  }
+
+  int flashPrice(int level, int pricedUses) =>
+      level == 3 && !_rewardIds.contains('tutorial:flash:3')
+      ? 0
+      : EconomyRules.flashCost(pricedUses);
+
+  bool spendFlash(int level, int pricedUses, String useId) {
+    final key = 'flash:$useId';
+    if (_rewardIds.contains(key)) return false;
+    final price = flashPrice(level, pricedUses);
+    if (_coins < price) return false;
+    _rewardIds.add(key);
+    if (price == 0) _rewardIds.add('tutorial:flash:3');
+    _coins -= price;
+    return true;
+  }
+
+  bool settleDoubleClear(String attempt, int originalCoins) {
+    if (![50, 75, 100].contains(originalCoins) ||
+        !_rewardIds.add('double:$attempt')) {
+      return false;
+    }
+    _coins += originalCoins;
+    return true;
   }
 
   int complete(
@@ -121,13 +153,14 @@ final class SessionProgress {
     if (!unlocked(id)) throw StateError('Level locked');
     if (runId != null && !_rewardIds.add('clear:$runId')) return 0;
     final previous = stars(id);
-    final award = previous == 0
-        ? (level.isBoss ? 250 : win.coins)
-        : win.stars > previous
-        ? win.coins - ScoreCalculator.coinsForStars(previous)
-        : previous == 3
-        ? 0
-        : 10;
+    final replayKey = 'replay:$id';
+    final award = EconomyRules.clearCoins(
+      previousStars: previous,
+      stars: win.stars,
+      boss: level.isBoss,
+      replayBonusUsed: _rewardIds.contains(replayKey),
+    );
+    if (award == 10) _rewardIds.add(replayKey);
     final records = ranked ? _ranked : _assist;
     records[id] = best(records[id], (
       stars: win.stars,

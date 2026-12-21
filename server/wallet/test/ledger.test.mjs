@@ -1,0 +1,187 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
+import { Ledger, spinReward } from '../ledger.mjs';
+import { admobEvent, revenueCatEvent } from '../providers.mjs';
+
+class MemoryTransactions {
+  records = new Map();
+  queue = Promise.resolve();
+  run(fn) {
+    const operation = this.queue.then(async () => {
+      const staged = new Map();
+      const result = await fn({
+        get: async (key) => structuredClone(this.records.get(key)),
+        set: (key, data) => staged.set(key, structuredClone(data)),
+      });
+      for (const [key, data] of staged) this.records.set(key, data);
+      return result;
+    });
+    this.queue = operation.catch(() => {});
+    return operation;
+  }
+}
+const day = 86400000;
+const start = Date.UTC(2026, 11, 5);
+const product = (overrides = {}) => ({
+  uid: 'player', id: 'delivery1', key: 'sandbox-store-tx1', product: 'mflip_coins_small',
+  action: 'grant', at: start, from: start, ...overrides,
+});
+const op = (i) => 'operation-id-' + String(i).padStart(5, '0');
+const fails = (promise, status) => assert.rejects(promise, { status });
+
+test('concurrent duplicate purchases and receipt theft settle only once', async () => {
+  const ledger = new Ledger(new MemoryTransactions());
+  await Promise.all([
+    ledger.purchase(product()),
+    ledger.purchase(product()),
+    ledger.purchase(product({ id: 'renamed-delivery' })),
+  ]);
+  assert.equal((await ledger.wallet('player')).paidCoins, 500);
+  await fails(ledger.purchase(product({ uid: 'different', id: 'different-delivery' })), 409);
+  assert.equal((await ledger.wallet('different')).paidCoins, 0);
+});
+test('concurrent debits, stable retries and refund debt are atomic', async () => {
+  const ledger = new Ledger(new MemoryTransactions());
+  await ledger.purchase(product());
+  await Promise.all([ledger.action('player', 'buyMagnet', op(1)), ledger.action('player', 'buyMagnet', op(1))]);
+  const results = await Promise.allSettled([ledger.action('player', 'buyMagnet', op(2)),ledger.action('player', 'buyMagnet', op(3))]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal((await ledger.wallet('player')).paidCoins, 60);
+  await fails(ledger.action('player', 'grant', op(8)), 400);
+  await fails(ledger.action('player', 'freeSpin', op(1)), 409);
+  const refund = product({ action:'refund', at:start+2000, id:'refund' });
+  await ledger.purchase(refund);
+  await ledger.purchase(refund);
+  await ledger.purchase(product({ id:'late-original' }));
+  assert.equal((await ledger.wallet('player')).paidCoins, 0);
+  await fails(ledger.action('player', 'buyMagnet', op(4)), 409);
+  await ledger.purchase(product({ action:'restore', at:start+3000,id:'refund-reversal' }));
+  const restored = await ledger.wallet('player');
+  assert.equal(restored.paidCoins, 60);
+  assert.equal(restored.boosters.magnet, 2);
+});
+test('refund before purchase leaves a tombstone and starter grants exactly once', async () => {
+  const ledger = new Ledger(new MemoryTransactions({}), { clock: () => start });
+  const starter = product({ product:'mflip_starter_pack' });
+  await ledger.purchase({ ...starter,id:'refund',action:'refund',at:start+1 });
+  await ledger.purchase(starter);
+  assert.equal((await ledger.wallet('player')).paidCoins, 0);
+  await ledger.purchase({ ...starter,id:'legitimate',key:'another-key', at:start+2 });
+  await ledger.purchase({ ...starter,id:'extra',key:'third-key', at:start+3 });
+  const wallet = await ledger.wallet('player');
+  assert.equal(wallet.paidCoins, 1000);
+  assert.deepEqual(wallet.boosters, { flash:3,magnet:2 });
+  assert.equal(wallet.unlimitedKeysUntil,start+3600000);
+  assert.equal(wallet.suppressForcedAds,true);
+});
+test('Vault Pass daily manual claims, concurrent conflict, cap and expiry', async () => {
+  let now = start;
+  const ledger = new Ledger(new MemoryTransactions(), { clock: () => now });
+  await ledger.purchase(product({ product:'mflip_vault_pass_monthly', until:start+31*day }));
+  assert.equal((await ledger.wallet('player')).promoCoins,0);
+  assert.equal((await ledger.wallet('player')).maxKeys,7);
+  assert.equal((await ledger.wallet('player')).goldVault,true);
+  await Promise.all([ledger.action('player','passCheckIn',op(0)),fails(ledger.action('player','passCheckIn',op(101)),409)]);
+  for(let i=1;i<30;i++) {
+    now+=day;
+    await ledger.action('player','passCheckIn',op(i));
+  }
+  now+=day;
+  await fails(ledger.action('player','passCheckIn',op(30)),409);
+  assert.equal((await ledger.wallet('player')).promoCoins,3000);
+  now+=day;
+  const expired = await ledger.wallet('player');
+  assert.equal(expired.maxKeys,5);
+  assert.equal(expired.goldVault,false);
+  assert.equal(expired.suppressForcedAds,true);
+  await fails(ledger.action('player','passCheckIn',op(31)),409);
+});
+test('weighted spin and one free spin per player UTC day', async () => {
+  const counts = {};
+  for(let i=0;i<100;i++){
+    const reward=spinReward(i), id=reward.coins ?? reward.booster;
+    counts[id]=(counts[id]??0)+1;
+  }
+  assert.deepEqual(counts,{50:30,75:25,100:20,150:12,250:5,flash:8});
+  const ledger=new Ledger(new MemoryTransactions(),{clock:()=>start,roll:()=>90});
+  await ledger.action('player','freeSpin',op(1));
+  await ledger.action('player','freeSpin',op(1));
+  await fails(ledger.action('player','freeSpin',op(2)),409);
+  assert.equal((await ledger.wallet('player')).boosters.flash,1);
+});
+test('verified rewards bind challenge, device, account, ad unit and attempt', async () => {
+  const ledger = new Ledger(new MemoryTransactions(), {clock:()=>start,roll:()=>0});
+  const deviceA=op(1),deviceB=op(2),attempt=op(3);
+  const request={ placement:'continue', device:deviceA,unit:'qa-unit',attempt };
+  const one=await ledger.challenge('player', request);
+  const two=await ledger.challenge('player', {...request,device:deviceB});
+  const event={ id:one.id,transaction:'ad-tx1',uid:'player',unit:'qa-unit',time:start };
+  await fails(ledger.reward({...event,uid:'different'}),403);
+  await fails(ledger.reward({...event,unit:'wrong-unit'}),403);
+  assert.equal((await ledger.rewardStatus('player',one.id,deviceA)).state,'pending');
+  await ledger.reward(event);
+  await ledger.reward(event);
+  await fails(ledger.reward({...event,id:two.id}),409);
+  await fails(ledger.reward({...event,id:two.id,transaction:'ad-tx2'}),409);
+  assert.deepEqual((await ledger.rewardStatus('player',one.id,deviceA)).reward,{moves:5,seconds:15});
+  await fails(ledger.rewardStatus('player',one.id,deviceB),404);
+  const spin=await ledger.challenge('player',{...request,placement:'spin'});
+  await ledger.reward({...event,id:spin.id,transaction:'ad-spin'});
+  assert.equal((await ledger.wallet('player')).promoCoins,50);
+  await fails(ledger.challenge('player',{...request,placement:'spin'}),409);
+});
+test('rewarded keys require zero and permit at most five daily claims', async () => {
+  const store = new MemoryTransactions();
+  const ledger = new Ledger(store, {clock:()=>start});
+  const request={placement:'key',device:op(1),unit:'qa-unit'};
+  await fails(ledger.challenge('player',request),409);
+  const wallet=()=>store.records.get('wallet:player');
+  // Simulate a trusted game service consuming the key. Phase 7 owns this flow.
+  await ledger.purchase(product());
+  for(let i=0;i<5;i++){
+    wallet().keys=0;
+    const challenge=await ledger.challenge('player',request);
+    await ledger.reward({id:challenge.id,transaction:'key-ad-'+i,uid:'player',unit:'qa-unit',time:start});
+    assert.equal((await ledger.wallet('player')).keys,1);
+  }
+  wallet().keys=0;
+  await fails(ledger.challenge('player',request),409);
+});
+
+test('provider adapters verify signatures and reject client or production events', async () => {
+  const secret='ephemeral-fixture';
+  const settings={ signingSecret:secret,authorization:'fixture-auth',appIds:['qa-app'] };
+  const event={
+    type:'NON_RENEWING_PURCHASE',app_id:'qa-app',environment:'SANDBOX',
+    app_user_id:'player',id:'event',transaction_id:'tx',store:'TEST_STORE',
+    product_id:'mflip_coins_small',event_timestamp_ms:start,purchased_at_ms:start,
+  };
+  const timestamp=Math.floor(start/1000);
+  function input(value){
+    const raw=Buffer.from(JSON.stringify({api_version:'1.0',event:value}));
+    const digest=createHmac('sha256',secret).update(timestamp+'.').update(raw).digest('hex');
+    return [raw,{authorization:'fixture-auth','x-revenuecat-webhook-signature':'t='+timestamp+',v1='+digest},settings,start];
+  }
+  const original=input(event);
+  assert.equal(revenueCatEvent(...original).action,'grant');
+  assert.throws(()=>revenueCatEvent(...input({...event,environment:'PRODUCTION'})),{status:403});
+  assert.throws(()=>revenueCatEvent(original[0],{},settings,start),{status:403});
+  const changed=input({...event,app_user_id:'different'});
+  assert.throws(()=>revenueCatEvent(changed[0],original[1],settings,start),{status:403});
+  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const query='ad_unit=123&custom_data=8b394dd9-74bb-42ef-b761-cafca6b0c990&timestamp='+start+'&transaction_id=signed&user_id=player';
+  const suffix='&signature='+sign('sha256',Buffer.from(query),privateKey).toString('base64url')+'&key_id=1';
+  const key=async()=>publicKey;
+  assert.equal((await admobEvent(query+suffix,key)).transaction,'signed');
+  const probe='ad_unit=123&timestamp='+start+'&transaction_id=console';
+  const signedProbe=probe+'&signature='+sign('sha256',Buffer.from(probe),privateKey).toString('base64url')+'&key_id=1';
+  assert.deepEqual(await admobEvent(signedProbe,key),{consoleProbe:true,unit:'123'});
+  const incomplete=probe+'&user_id=player';
+  const incompleteSignature=incomplete+'&signature='+sign('sha256',Buffer.from(incomplete),privateKey).toString('base64url')+'&key_id=1';
+  await fails(admobEvent(incompleteSignature,key),403);
+  const micros=query.replace(String(start),String(start*1000));
+  const microsSignature='&signature='+sign('sha256',Buffer.from(micros),privateKey).toString('base64url')+'&key_id=1';
+  assert.equal((await admobEvent(micros+microsSignature,key)).time,start);
+  await fails(admobEvent(query.replace('player','different')+suffix,key),403);
+});

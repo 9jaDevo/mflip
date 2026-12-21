@@ -28,6 +28,8 @@ android {
 
     defaultConfig {
         applicationId = "com.mflip.game"
+        manifestPlaceholders["mflipAdMobAppId"] = providers.gradleProperty("mflipQaAdMobAppId")
+            .getOrElse("ca-app-pub-3940256099942544~3347511713")
         minSdk = 24
         targetSdk = 36
         versionCode = flutter.versionCode

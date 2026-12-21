@@ -6,6 +6,7 @@ import 'data/local/save_session.dart';
 import 'engine/progression/session_progress.dart';
 import 'features/gameplay/gameplay_screen.dart';
 import 'game/mflip_palette.dart';
+import 'services/monetization/monetization_session.dart';
 
 final sessionProvider = Provider((ref) => SessionProgress());
 
@@ -14,7 +15,8 @@ final sessionProvider = Provider((ref) => SessionProgress());
 /// Expects to be mounted under a `ProviderScope` (see `main.dart`).
 /// Opens the Sunlit Crypt gameplay screen.
 class MFlipApp extends ConsumerWidget {
-  const MFlipApp({super.key, this.saves});
+  const MFlipApp({super.key, this.saves, this.monetization});
+  final MonetizationSession? monetization;
   final SaveSession? saves;
 
   @override
@@ -31,6 +33,7 @@ class MFlipApp extends ConsumerWidget {
       home: GameplayScreen(
         progress: saves?.progress ?? ref.watch(sessionProvider),
         saves: saves,
+        monetization: monetization,
       ),
     );
   }

@@ -19,7 +19,8 @@ final class SaveSession {
       identity = initial?.identity,
       assist = initial?.assist ?? false,
       activeRun = initial?.run,
-      lastSync = initial?.syncedAt;
+      lastSync = initial?.syncedAt,
+      transactions = Map.of(initial?.transactions ?? {});
 
   final SaveRepository? repository;
   final SessionProgress progress;
@@ -31,6 +32,7 @@ final class SaveSession {
   PlayerIdentity? identity;
   bool assist;
   Json? activeRun;
+  final Json transactions;
   DateTime? lastSync;
   CloudSyncService? cloud;
   VoidCallback? onCampaignChanged;
@@ -74,6 +76,7 @@ final class SaveSession {
       run: activeRun,
       displayName: displayName,
       metadata: metadata,
+      transactions: Map.of(transactions),
     );
     try {
       await target.write(save);

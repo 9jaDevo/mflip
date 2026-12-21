@@ -6,6 +6,7 @@ import '../models/level_config.dart';
 import '../models/relic_type.dart';
 import '../models/seeded_random.dart';
 import '../models/vault_slot.dart';
+import '../scoring/economy_rules.dart';
 import '../scoring/score_calculator.dart';
 
 enum GamePhase {
@@ -72,6 +73,35 @@ final class GameStateMachine {
 
   final String runId;
   int _flashUses = 0;
+  int _pricedFlashUses = 0;
+  bool _continued = false;
+  LossReason? _loss;
+  int get flashUses => _flashUses;
+  int get pricedFlashUses => _pricedFlashUses;
+  bool get continued => _continued;
+  bool get canContinue => _loss != null && !_continued;
+  Duration? get elapsedTime => _timeRemaining == null
+      ? null
+      : Duration(
+              seconds:
+                  level.timerSec +
+                  (_continued ? EconomyRules.continueSeconds : 0),
+            ) -
+            _timeRemaining!;
+
+  bool continueAfterLoss() {
+    if (!canContinue) return false;
+    _continued = true;
+    _loss = null;
+    _movesRemaining += EconomyRules.continueMoves;
+    final time = _timeRemaining;
+    if (time != null) {
+      _timeRemaining =
+          time + const Duration(seconds: EconomyRules.continueSeconds);
+    }
+    _phase = GamePhase.awaitingFirstPick;
+    return true;
+  }
 
   /// Captures input states, a fresh peek, or a resolved pair with a pending
   /// deterministic swap. A swap resumes from its warning with a fresh cue.
@@ -82,6 +112,8 @@ final class GameStateMachine {
       GamePhase.awaitingSecondPick => 'awaitingSecondPick',
       GamePhase.flashActive => _flashReturnPhase!.name,
       GamePhase.bossTurn => 'bossTurn',
+      GamePhase.levelFailed ||
+      GamePhase.postLevelSummary when _loss != null => 'levelFailed',
       _ => null,
     };
     if (stable == null) return null;
@@ -106,6 +138,9 @@ final class GameStateMachine {
       'swapTargets': _swapTargets,
       'goldCoins': _goldCoins,
       'flashUsesThisLevel': _flashUses,
+      'pricedFlashUses': _pricedFlashUses,
+      'continued': _continued,
+      'loss': _loss?.name,
       'slots': [
         for (final slot in _board.slots)
           {
@@ -170,21 +205,36 @@ final class GameStateMachine {
     );
     run._goldCoins = data['goldCoins'] as int;
     run._flashUses = data['flashUsesThisLevel'] as int;
+    run._pricedFlashUses = (data['pricedFlashUses'] as int?) ?? 0;
+    run._continued = (data['continued'] as bool?) ?? false;
+    final loss = data['loss'] as String?;
+    run._loss = loss == null ? null : LossReason.values.byName(loss);
+    final failed = phase == GamePhase.levelFailed;
     final revealed = slots
         .where((s) => s.state == SlotState.faceUpTemp)
         .map((s) => s.slotId);
     if (run.runId.isEmpty ||
         run.board.isCleared ||
-        run._movesRemaining < 1 ||
+        run._movesRemaining < (failed ? 0 : 1) ||
+        failed != (run._loss != null) ||
+        (failed && run._movesRemaining > 0 && seconds != 0) ||
         run._movesRemaining >
-            run.startingMoves + (run._goldCoins == 75 ? 2 : 0) ||
+            run.startingMoves +
+                (run._goldCoins == 75 ? 2 : 0) +
+                (run._continued ? EconomyRules.continueMoves : 0) ||
         (seconds == null) != run.assistMode ||
-        (seconds != null && (seconds <= 0 || seconds > level.timerSec)) ||
+        (seconds != null &&
+            (seconds < (failed ? 0 : 0.000001) ||
+                seconds >
+                    level.timerSec +
+                        (run._continued ? EconomyRules.continueSeconds : 0))) ||
         run._comboStreak < 0 ||
         run._maxCombo < run._comboStreak ||
         run._maxCombo > run.board.pairsMatched ||
         run._score < 0 ||
         run._flashUses < 0 ||
+        run._pricedFlashUses < 0 ||
+        run._pricedFlashUses > run._flashUses ||
         (run._goldCoins != 0 &&
             (run._goldCoins != 75 ||
                 slots
@@ -200,6 +250,7 @@ final class GameStateMachine {
                 run.board.pairsMatched < run.board.totalPairs ~/ 2) ||
         data['bossHpRemaining'] != run.bossHp ||
         ![
+          GamePhase.levelFailed,
           GamePhase.initialPeek,
           GamePhase.awaitingFirstPick,
           GamePhase.awaitingSecondPick,
@@ -222,6 +273,7 @@ final class GameStateMachine {
 
   List<GameEvent> resume() => switch (_phase) {
     GamePhase.levelInit => start(),
+    GamePhase.levelFailed => [LevelLost(_loss!)],
     GamePhase.bossTurn when _pendingCue == null => [
       BossTelegraphStarted(
         _swapTargets,
@@ -394,9 +446,10 @@ final class GameStateMachine {
     return [BossSwapExecuted(targets), BoardReconcileRequired(_board)];
   }
 
-  List<GameEvent> flashPeek() {
+  List<GameEvent> flashPeek({bool priced = false}) {
     if (isInputLocked) return const [];
     _flashUses++;
+    if (priced) _pricedFlashUses++;
     _flashReturnPhase = _phase;
     final cue = _beginAnimation(GamePhase.flashActive, _flashDuration);
     return [FlashPeekStarted(cue)];
@@ -498,6 +551,7 @@ final class GameStateMachine {
 
   LevelLost _lose(LossReason reason) {
     _phase = GamePhase.levelFailed;
+    _loss = reason;
     _pendingCue = null;
     _firstSlot = null;
     _secondSlot = null;

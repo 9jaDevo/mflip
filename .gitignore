@@ -58,3 +58,7 @@ local.properties
 google-services.json
 GoogleService-Info.plist
 mflip-firebase.local.json
+/server/wallet/node_modules/
+/server/wallet/.env*
+!/server/wallet/.env.example
+/docs/mflip-monetization.local.json

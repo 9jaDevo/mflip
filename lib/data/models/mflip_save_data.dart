@@ -79,7 +79,7 @@ final class CampaignData {
       final timeSeconds = value['bestTimeSec'];
       final time =
           value['bestTimeMicros'] ??
-          (timeSeconds is num && timeSeconds >= 0 && timeSeconds <= 130
+          (timeSeconds is num && timeSeconds >= 0 && timeSeconds <= 145
               ? (timeSeconds * 1000000).round()
               : null);
       final ranked = value['ranked'] as bool;
@@ -87,7 +87,7 @@ final class CampaignData {
         ranked: ranked,
         stars: readInt(value['stars'], 1, 3),
         bestScore: readInt(value['bestScore'], 0, 100000),
-        bestTimeMicros: time == null ? null : readInt(time, 0, 130000000),
+        bestTimeMicros: time == null ? null : readInt(time, 0, 145000000),
       );
     }
 
@@ -189,6 +189,7 @@ final class MFlipSave {
     Json? run,
     String displayName = 'VaultHunter',
     SaveMetadata metadata = const SaveMetadata(),
+    Json? transactions,
   }) {
     final campaign = CampaignData.capture(p);
     return MFlipSave._({
@@ -237,6 +238,7 @@ final class MFlipSave {
             ?.toIso8601String(),
       },
       'activeRunSnapshot': run,
+      'transactionState': ?transactions,
       'syncMeta': {
         'lastLocalWriteUtc': writtenAt.toUtc().toIso8601String(),
         'lastCloudSyncUtc': syncedAt?.toIso8601String(),
@@ -266,6 +268,7 @@ final class MFlipSave {
     save.displayName;
     save.run;
     save.metadata;
+    save.transactions;
     return save;
   }
 
@@ -297,6 +300,7 @@ final class MFlipSave {
   DateTime? get syncedAt => readUtc(_meta['lastCloudSyncUtc']);
   String get displayName => _profile['displayName'] as String;
   bool get assist => _profile['assistModeEnabled'] as bool;
+  Json? get transactions => _json['transactionState'] as Json?;
   Json? get run => _json['activeRunSnapshot'] as Json?;
   PlayerIdentity? get identity => _profile['uid'] == null
       ? null

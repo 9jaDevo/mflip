@@ -9,6 +9,8 @@ Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026 (Event Mini Ga
 > rewards and claims are saved locally. See the [Phase 5B guide](docs/phase-5b.md)
 > for resume behavior and Firebase configuration.
 
+See the [Phase 6A QA guide](docs/phase-6a.md) for wallet settlement and provider setup.
+
 ## Campaign tuning
 
 The active catalog is [levels_1_to_20.json](assets/levels/levels_1_to_20.json).

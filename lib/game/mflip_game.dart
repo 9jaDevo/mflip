@@ -49,6 +49,7 @@ class _VisualCue {
 class MFlipGame extends FlameGame {
   MFlipGame({
     SessionProgress? progress,
+    this.useLocalEconomy = false,
     SoundEngine? sound,
     HapticsEngine? haptics,
   }) : progress = progress ?? SessionProgress(),
@@ -59,6 +60,16 @@ class MFlipGame extends FlameGame {
   final HapticsEngine haptics;
   final _random = math.Random();
   final SessionProgress progress;
+  final bool useLocalEconomy;
+  int _goldGranted = 0;
+  int doubleEligibleCoins = 0;
+  bool _showGoldCoins = false;
+  int? get flashPrice {
+    final run = _run;
+    if (run == null || !useLocalEconomy) return null;
+    return progress.flashPrice(run.level.levelId, run.pricedFlashUses);
+  }
+
   double _goldEffect = 0;
   final _vaults = <VaultBoxComponent>[];
   final _bursts = <MatchBurst>[];
@@ -94,7 +105,7 @@ class MFlipGame extends FlameGame {
     final run = _run;
     if (run == null) return;
     if (result != null) {
-      onCheckpoint?.call(null, true);
+      onCheckpoint?.call(useLocalEconomy ? run.checkpoint() : null, true);
     } else if (onCheckpoint != null) {
       final data = run.checkpoint();
       if (data != null) onCheckpoint?.call(data, false);
@@ -169,6 +180,8 @@ class MFlipGame extends FlameGame {
     _bursts.clear();
     _shieldEffect = 0;
     _goldEffect = 0;
+    _goldGranted = 0;
+    doubleEligibleCoins = 0;
     for (final vault in _vaults) {
       vault.releaseVisuals();
     }
@@ -195,6 +208,10 @@ class MFlipGame extends FlameGame {
           assistMode: assist,
           runId: runId,
         );
+    if (restored != null &&
+        progress.settledRewards.contains('golden-award:${run.runId}')) {
+      _goldGranted = run.goldCoins;
+    }
     final file = _riveFile;
     for (final slot in run.board.slots) {
       _vaults.add(
@@ -230,7 +247,25 @@ class MFlipGame extends FlameGame {
   }
 
   void flash() {
-    if (!_disposed && _run != null) _handle(_run!.flashPeek());
+    final run = _run;
+    if (_disposed || run == null || run.isInputLocked) return;
+    final price = flashPrice;
+    final useId = [run.runId, run.flashUses].join(':');
+    if (price != null &&
+        !progress.spendFlash(run.level.levelId, run.pricedFlashUses, useId)) {
+      return;
+    }
+    _handle(run.flashPeek(priced: price != null && price > 0));
+  }
+
+  bool continueFromVerifiedReward() {
+    final run = _run;
+    if (_disposed || run == null || !run.continueAfterLoss()) return false;
+    result = null;
+    reconcileAllVisualsFromBoardModel(run.board);
+    _checkpoint();
+    onChanged?.call();
+    return true;
   }
 
   void reconcileAllVisualsFromBoardModel(BoardModel model) {
@@ -345,10 +380,12 @@ class MFlipGame extends FlameGame {
           sound.play(VaultSound.match, combo: comboStreak);
           haptics.mediumMatch();
         case GoldenPairAwarded():
-          progress.awardGolden(
+          _goldGranted = progress.awardGolden(
             event,
             runId: run.runId.isEmpty ? null : run.runId,
+            levelId: run.level.levelId,
           );
+          _showGoldCoins = _goldGranted > 0;
           _goldEffect = 1.35;
         case PairMismatched(:final slotA, :final slotB, :final cue):
           _cue = _VisualCue(_CueKind.mismatch, cue, [slotA, slotB]);
@@ -395,25 +432,24 @@ class MFlipGame extends FlameGame {
         case LevelWon(:final stars, :final score):
           final moves = run.movesRemaining * 75;
           final time = (run.timeRemaining?.inSeconds ?? 0) * 10;
+          final first = progress.stars(run.level.levelId) == 0;
           final award = progress.unlocked(run.level.levelId)
               ? progress.complete(
                   run.level,
                   event,
                   runId: run.runId.isEmpty ? null : run.runId,
                   ranked: run.ranked,
-                  elapsed: run.ranked
-                      ? Duration(seconds: run.level.timerSec) -
-                            run.timeRemaining!
-                      : null,
+                  elapsed: run.elapsedTime,
                 )
               : event.coins; // Standalone encounter fixture outside campaign.
+          doubleEligibleCoins = first && !run.level.isBoss ? award : 0;
           result = (
             stars: stars,
             pairPoints: score - moves - time,
             moveBonus: moves,
             timeBonus: time,
             total: score,
-            coins: award + run.goldCoins,
+            coins: award + _goldGranted,
             loss: null,
           );
           _cue = null;
@@ -536,7 +572,7 @@ class MFlipGame extends FlameGame {
     if (_goldEffect > 0) {
       _drawLabel(
         canvas,
-        '+75 COINS   +2 MOVES',
+        _showGoldCoins ? '+75 COINS   +2 MOVES' : '+2 MOVES',
         Offset(center.dx, _indicator.dy),
         15,
         _goldEffect.clamp(0, 1),

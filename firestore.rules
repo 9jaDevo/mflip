@@ -1,6 +1,9 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /phase6Ledger/{entry} {
+      allow read, write: if false;
+    }
     match /phase5Progress/{uid} {
       function ownsSave() {
         return request.auth != null && request.auth.uid == uid;

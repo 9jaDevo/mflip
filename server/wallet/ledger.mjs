@@ -1,0 +1,263 @@
+import { randomInt, randomUUID } from 'node:crypto';
+
+export const products = Object.freeze({
+  mflip_starter_pack: { coins: 1000, boosters: { flash: 3, magnet: 2 }, unlimitedMs: 3600000, permanent: true },
+  mflip_remove_ads: { permanent: true },
+  mflip_coins_small: { coins: 500 },
+  mflip_coins_med: { coins: 3000 },
+  mflip_coins_large: { coins: 7000 },
+  mflip_booster_kit: { boosters: { flash: 5, magnet: 3, bossShield: 3, wildcard: 2 } },
+  mflip_vault_pass_monthly: { pass: true },
+});
+
+export const placements = Object.freeze(['continue', 'booster', 'doubleClear', 'key', 'spin']);
+const day = (now) => new Date(now).toISOString().slice(0, 10);
+const rewardLimit = (placement) => placement === 'key' ? 5 : placement === 'booster' ? Infinity : 1;
+const walletKey = (uid) => 'wallet:' + uid;
+const fresh = () => ({
+  revision: 0, paidCoins: 0, promoCoins: 0, boosters: {},
+  keys: 5, paying: 0, pass: null, unlimited: {},
+});
+
+export class SettlementError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+function requireCondition(condition, status, message) {
+  if (!condition) throw new SettlementError(status, message);
+}
+
+export function spinReward(roll) {
+  requireCondition(Number.isInteger(roll) && roll >= 0 && roll < 100, 400, 'invalid roll');
+  if (roll < 30) return { coins: 50 };
+  if (roll < 55) return { coins: 75 };
+  if (roll < 75) return { coins: 100 };
+  if (roll < 87) return { coins: 150 };
+  if (roll < 95) return { booster: 'flash' };
+  return { coins: 250 };
+}
+function giveSpin(wallet, roll) {
+  const grant = spinReward(roll);
+  if (grant.coins) wallet.promoCoins += grant.coins;
+  if (grant.booster) addBooster(wallet, grant.booster, 1);
+  return grant;
+}
+function addBooster(wallet, id, delta) {
+  wallet.boosters[id] = (wallet.boosters[id] ?? 0) + delta;
+}
+function passActive(wallet, now) {
+  return !!wallet.pass && wallet.pass.from <= now && now < wallet.pass.until;
+}
+function view(wallet, now) {
+  const active = passActive(wallet, now);
+  return {
+    revision: wallet.revision,
+    paidCoins: Math.max(0, wallet.paidCoins),
+    promoCoins: wallet.promoCoins,
+    keys: Math.min(wallet.keys, active ? 7 : 5),
+    boosters: Object.fromEntries(Object.entries(wallet.boosters).map(([k, v]) => [k, Math.max(v, 0)])),
+    suppressForcedAds: wallet.paying > 0,
+    vaultPassUntil: active ? wallet.pass.until : null,
+    maxKeys: active ? 7 : 5,
+    goldVault: active,
+    unlimitedKeysUntil: Math.max(0, ...Object.values(wallet.unlimited)),
+  };
+}
+
+export class Ledger {
+  constructor(store, { clock = Date.now, roll = () => randomInt(100) } = {}) {
+    this.store = store;
+    this.clock = clock;
+    this.roll = roll;
+  }
+  async wallet(uid) {
+    return this.store.run(async (tx) => view(await tx.get(walletKey(uid)) ?? fresh(), this.clock()));
+  }
+  writeWallet(tx, uid, wallet) {
+    wallet.revision++;
+    tx.set(walletKey(uid), wallet);
+  }
+
+  // This method is called exclusively by the provider-authenticated route.
+  async purchase(event) {
+    const spec = Object.hasOwn(products, event.product) ? products[event.product] : null;
+    requireCondition(spec && event.uid && event.key && event.id &&
+      Number.isSafeInteger(event.at) && Number.isSafeInteger(event.from) &&
+      ['grant', 'refund', 'restore', 'expire'].includes(event.action), 400, 'invalid purchase');
+    if (spec.pass) requireCondition(Number.isSafeInteger(event.until) && event.until > event.from, 400, 'invalid period');
+    const receiptKey = 'purchase:' + event.key;
+    const deliveryKey = 'delivery:rc:' + event.id;
+    const now = this.clock();
+    return this.store.run(async (tx) => {
+      const receipt = await tx.get(receiptKey);
+      requireCondition(!receipt || (receipt.uid === event.uid && receipt.product === event.product), 409, 'receipt ownership mismatch');
+      const previousDelivery = await tx.get(deliveryKey);
+      if (previousDelivery) {
+        requireCondition(previousDelivery.key === event.key && previousDelivery.uid === event.uid, 409, 'delivery conflict');
+        return { duplicate: true };
+      }
+      const wallet = await tx.get(walletKey(event.uid)) ?? fresh();
+      const lifetimeKey = 'permanent:' + event.uid + ':' + event.product;
+      const oneTime = spec.permanent ? await tx.get(lifetimeKey) : null;
+      const purchaseRecord = receipt ?? { uid: event.uid, product: event.product, active: false, at: -1, priority: -1 };
+      const priority = event.action === 'refund' ? 3 : event.action === 'expire' ? 2 : event.action === 'restore' ? 1 : 0;
+      tx.set(deliveryKey, { key: event.key, uid: event.uid });
+      if (event.at < purchaseRecord.at || (event.at === purchaseRecord.at && priority <= purchaseRecord.priority)) return { stale: true };
+      if (purchaseRecord.refunded && event.action !== 'restore' && event.action !== 'refund') return { stale: true };
+      const active = event.action !== 'refund' && (spec.pass || event.action !== 'expire');
+      if (spec.permanent && active && oneTime?.active && oneTime.key !== event.key) {
+        return { duplicate: true };
+      }
+      const delta = Number(active) - Number(purchaseRecord.active);
+      // A refund may leave a signed debt after spending. Future purchases
+      // repay it and no additional spending is allowed against that debt.
+      if (delta !== 0) {
+        wallet.paidCoins += delta * (spec.coins ?? 0);
+        for (const [id, count] of Object.entries(spec.boosters ?? {})) addBooster(wallet, id, delta * count);
+        wallet.paying += delta;
+        if (spec.unlimitedMs) {
+          if (active) wallet.unlimited[event.key] = event.from + spec.unlimitedMs;
+          else delete wallet.unlimited[event.key];
+        }
+      }
+      if (spec.permanent && (active || oneTime?.key === event.key)) tx.set(lifetimeKey, { key: event.key, active });
+      if (spec.pass) {
+        if (wallet.pass?.key === event.key || (active && (!wallet.pass || event.from > wallet.pass.from))) {
+          wallet.pass = active && event.action !== 'expire'
+            ? { key: event.key, from: event.from, until: event.until }
+            : null;
+        }
+        // Tombstone the expired period so an older delayed renewal cannot
+        // replace a later period when no pass is currently active.
+        if (event.from >= (wallet.latestPassPeriod ?? -1)) wallet.latestPassPeriod = event.from;
+        if (wallet.pass && wallet.pass.from < wallet.latestPassPeriod) wallet.pass = null;
+      }
+      tx.set(receiptKey, { ...purchaseRecord, active, refunded:event.action==='refund', at: event.at, priority });
+      this.writeWallet(tx, event.uid, wallet);
+      return { wallet: view(wallet, now) };
+    });
+  }
+
+  // Action names are the authority boundary. No endpoint takes a price,
+  // quantity, grant, clock, or destination identity from a client.
+  async action(uid, action, id) {
+    const now = this.clock(), today = day(now);
+    requireCondition(typeof id === 'string' && /^[a-zA-Z0-9_-]{16,80}$/.test(id), 400, 'invalid idempotency key');
+    requireCondition(['buyMagnet', 'freeSpin', 'passCheckIn'].includes(action), 400, 'invalid action');
+    const spinRoll = action === 'freeSpin' ? this.roll() : null;
+    return this.store.run(async (tx) => {
+      const operation = 'action:' + uid + ':' + id;
+      const prior = await tx.get(operation);
+      const wallet = await tx.get(walletKey(uid)) ?? fresh();
+      if (prior) {
+        requireCondition(prior.action === action, 409, 'idempotency conflict');
+        return { ...prior.result, wallet: view(wallet, now) };
+      }
+      const dayKey = 'daily:' + uid + ':' + action + ':' + today;
+      let result;
+      if (action === 'buyMagnet') {
+        requireCondition(wallet.paidCoins >= 0 && wallet.paidCoins + wallet.promoCoins >= 220, 409, 'insufficient coins');
+        const promo = Math.min(220, wallet.promoCoins);
+        wallet.promoCoins -= promo;
+        wallet.paidCoins -= 220 - promo;
+        addBooster(wallet, 'magnet', 1);
+        result = { booster: 'magnet' };
+      } else {
+        const daily = await tx.get(dayKey);
+        requireCondition(!daily, 409, 'already claimed today');
+        if (action === 'freeSpin') {
+          result = giveSpin(wallet, spinRoll);
+        } else {
+          requireCondition(passActive(wallet, now), 409, 'vault pass inactive');
+          const periodKey = 'passClaims:' + uid + ':' + wallet.pass.key;
+          const period = await tx.get(periodKey) ?? { coins: 0 };
+          requireCondition(period.coins < 3000, 409, 'subscription period cap');
+          wallet.promoCoins += 100;
+          tx.set(periodKey, { coins: period.coins + 100 });
+          result = { coins: 100 };
+        }
+        tx.set(dayKey, { claimed: true });
+      }
+      tx.set(operation, { action, result });
+      this.writeWallet(tx, uid, wallet);
+      return { ...result, wallet: view(wallet, now) };
+    });
+  }
+
+  async challenge(uid, { placement, attempt, booster, unit, device }) {
+    requireCondition(placements.includes(placement) && unit && typeof device === 'string' && /^[a-zA-Z0-9_-]{16,80}$/.test(device), 400, 'invalid placement or device');
+    const attemptBound = placement === 'continue' || placement === 'doubleClear';
+    requireCondition(!attemptBound || (typeof attempt === 'string' && /^[a-zA-Z0-9_-]{16,80}$/.test(attempt)), 400, 'invalid attempt');
+    requireCondition(placement !== 'booster' || ['flash', 'magnet'].includes(booster), 400, 'invalid booster');
+    const id = randomUUID(), now = this.clock();
+    const scope = attemptBound ? attempt : day(now);
+    const quota = 'rewardQuota:' + uid + ':' + placement + ':' + scope;
+    return this.store.run(async (tx) => {
+      const count = (await tx.get(quota))?.count ?? 0;
+      requireCondition(count < rewardLimit(placement), 409, 'reward limit');
+      const wallet = await tx.get(walletKey(uid)) ?? fresh();
+      requireCondition(placement !== 'key' || wallet.keys === 0, 409, 'rewarded key requires zero keys');
+      tx.set('challenge:' + id, {
+        uid, placement, attempt: attemptBound ? attempt : null,
+        booster: placement === 'booster' ? booster : null,
+        unit, device, issued: now, expires: now + 20 * 60000,
+      });
+      return { id, expires: now + 20 * 60000 };
+    });
+  }
+
+  // Only the verified SSV handler can settle reward challenges.
+  async reward({ id, transaction, uid, unit, time }) {
+    const now = this.clock();
+    const roll = this.roll();
+    requireCondition(typeof transaction === 'string' && transaction.length > 0 && transaction.length <= 128, 400, 'invalid ad transaction');
+    return this.store.run(async (tx) => {
+      const nonce = 'challenge:' + id;
+      const grantKey = 'delivery:ad:' + transaction;
+      const previous = await tx.get(grantKey);
+      const challenge = await tx.get(nonce);
+      requireCondition(challenge && challenge.uid === uid && challenge.unit === unit, 403, 'reward binding mismatch');
+      if (previous) {
+        requireCondition(previous.id === id, 409, 'ad transaction conflict');
+        return { duplicate: true };
+      }
+      if (challenge.reward) return { duplicate: true };
+      requireCondition(Number.isSafeInteger(time) && time >= challenge.issued - 60000 &&
+        time <= challenge.expires && time <= now + 60000 && now - time < 86400000, 409, 'expired reward');
+      const quota = 'rewardQuota:' + uid + ':' + challenge.placement + ':' + (challenge.attempt ?? day(time));
+      const count = (await tx.get(quota))?.count ?? 0;
+      requireCondition(count < rewardLimit(challenge.placement), 409, 'reward limit');
+      const wallet = await tx.get(walletKey(uid)) ?? fresh();
+      let reward = {};
+      switch (challenge.placement) {
+        case 'continue': reward = { moves: 5, seconds: 15 }; break;
+        case 'doubleClear': reward = { doubleClear: true }; break;
+        case 'booster': addBooster(wallet, challenge.booster, 1); reward = { booster: challenge.booster }; break;
+        case 'key':
+          requireCondition(wallet.keys === 0, 409, 'rewarded key requires zero keys');
+          wallet.keys++;
+          reward = { keys: 1 };
+          break;
+        case 'spin': reward = giveSpin(wallet, roll); break;
+      }
+      tx.set(grantKey, { id });
+      tx.set(quota, { count: count + 1 });
+      tx.set(nonce, { ...challenge, reward });
+      this.writeWallet(tx, uid, wallet);
+      return { reward };
+    });
+  }
+
+  async rewardStatus(uid, id, device) {
+    return this.store.run(async (tx) => {
+      const challenge = await tx.get('challenge:' + id);
+      requireCondition(challenge?.uid === uid && challenge.device === device, 404, 'reward unavailable');
+      return {
+        state: challenge.reward ? 'settled' : this.clock() > challenge.expires ? 'expired' : 'pending',
+        reward: challenge.reward ?? null,
+      };
+    });
+  }
+}
