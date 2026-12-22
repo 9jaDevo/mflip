@@ -22,6 +22,9 @@ import '../../services/notifications/native_reminders.dart';
 import '../../services/platform_games/platform_games.dart';
 import '../profile/achievement_tracker.dart';
 import '../profile/achievements.dart';
+import '../profile/achievements_screen.dart';
+import '../profile/player_profile.dart';
+import '../profile/seasonal_title_badge.dart';
 import '../retention/daily_vault_screen.dart';
 import '../retention/vault_status.dart';
 import '../saga_map/saga_map_screen.dart';
@@ -224,17 +227,45 @@ class _GameplayScreenState extends State<GameplayScreen>
     if (mounted) setState(() => _gamingStatus = status);
   }
 
+  final _notices = <Achievement>[];
+
+  Future<void> _profile() async {
+    final save = widget.saves;
+    if (save == null) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PlayerProfile(
+          save: save,
+          account: () => _gamingStatus,
+          manage: _platformSettings,
+          refresh: _refreshVerifiedAchievements,
+          snapshot: () => save.identity?.uid == _verifiedProfileOwner
+              ? _verifiedProfile
+              : null,
+        ),
+      ),
+    );
+  }
+
   Future<void> _platformSettings() async {
     final save = widget.saves;
     if (save == null) return;
     final account = PlatformAccount(save, _platform);
-    final status = _verifiedProfile;
-    final elapsed = _profileClock;
+    String describe(PlatformGamingStatus status) => switch (status) {
+      PlatformGamingStatus.unavailable =>
+        'Play Games unavailable. You can keep playing locally.',
+      PlatformGamingStatus.signedOut => 'Signed out of Play Games',
+      PlatformGamingStatus.signedIn => 'Signed in to Play Games',
+      PlatformGamingStatus.linked => 'Play Games account linked',
+      PlatformGamingStatus.failed =>
+        'Could not verify this account. Check your connection and Play Games profile.',
+    };
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
         var busy = false;
-        var message = _gamingStatus.name;
+        var message = describe(_gamingStatus);
         return StatefulBuilder(
           builder: (context, update) {
             Future<void> perform(Future<String> Function() action) async {
@@ -248,35 +279,15 @@ class _GameplayScreenState extends State<GameplayScreen>
             }
 
             return AlertDialog(
-              title: const Text('Platform profile'),
+              title: const Text('Account & preferences'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(message),
-                    if (status?.serverNow case final serverNow?)
-                      StreamBuilder<int>(
-                        stream: Stream.periodic(
-                          const Duration(seconds: 1),
-                          (tick) => tick,
-                        ),
-                        builder: (context, _) => Column(
-                          children: [
-                            if (save.identity?.uid == _verifiedProfileOwner)
-                              for (final award in status!.titles.where(
-                                (award) => award.visibleAt(
-                                  serverNow.add(elapsed.elapsed),
-                                  humor:
-                                      save.transactions['titleHumor'] != false,
-                                ),
-                              ))
-                                Text(award.title.label),
-                          ],
-                        ),
-                      ),
-                    Text(
-                      '${vaultGamerscore(save.progress.achievements)} Vault Gamerscore',
-                    ),
+                    if (busy)
+                      const LinearProgressIndicator()
+                    else
+                      Text(message),
                     if (save.waitingForRecovery)
                       TextButton(
                         onPressed: busy
@@ -292,7 +303,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                         onPressed: busy
                             ? null
                             : () => perform(
-                                () async => (await account.recover()).name,
+                                () async => describe(await account.recover()),
                               ),
                         child: const Text('Recover Play Games account'),
                       ),
@@ -301,20 +312,22 @@ class _GameplayScreenState extends State<GameplayScreen>
                         onPressed: busy
                             ? null
                             : () => perform(
-                                () async => (await account.status(
-                                  interactive: true,
-                                )).name,
+                                () async => describe(
+                                  await account.status(interactive: true),
+                                ),
                               ),
                         child: const Text('Sign in to Play Games'),
                       ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => perform(
-                                () async => (await account.link()).name,
-                              ),
-                        child: const Text('Link this mFlip account'),
-                      ),
+                      if (save.identity != null &&
+                          save.identity?.provider != 'playgames.google.com')
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => perform(
+                                  () async => describe(await account.link()),
+                                ),
+                          child: const Text('Link this mFlip account'),
+                        ),
                       TextButton(
                         onPressed: busy
                             ? null
@@ -361,7 +374,10 @@ class _GameplayScreenState extends State<GameplayScreen>
         );
       },
     );
-    if (mounted) unawaited(widget.monetization?.refresh());
+    if (mounted) {
+      unawaited(widget.monetization?.refresh());
+      await _silentPlatformSignIn();
+    }
   }
 
   bool _startingTransition = false;
@@ -395,6 +411,10 @@ class _GameplayScreenState extends State<GameplayScreen>
     _game.onChanged = _refresh;
     if (_retention) {
       _achievements?.evaluate();
+      _achievements?.onUnlock = (a) {
+        _notices.add(a);
+        _refresh();
+      };
       _game.onAchievementEvent = _achievements?.game;
     }
     widget.monetization?.onCampaignCoinsEarned = _achievements?.campaignReward;
@@ -622,6 +642,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     widget.monetization?.applyKey = null;
     widget.monetization?.onCampaignCoinsEarned = null;
     _game.onCheckpoint = null;
+    _achievements?.onUnlock = null;
     _game.onAchievementEvent = null;
     _game.onChanged = null;
     super.dispose();
@@ -950,6 +971,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       MaterialPageRoute(
         builder: (_) => SagaMapScreen(
           onShop: _shop,
+          onProfile: widget.saves == null ? null : _profile,
           status: _retention ? _status(map: true) : null,
           onChestAward: _achievements?.campaignReward,
           progress: _game.progress,
@@ -1020,9 +1042,8 @@ class _GameplayScreenState extends State<GameplayScreen>
     await widget.monetization?.ads.prepare(completedLevelOne: completed);
   }
 
-  RetentionStatus? _verifiedProfile;
+  ProfileSnapshot? _verifiedProfile;
   String? _verifiedProfileOwner;
-  var _profileClock = Stopwatch();
 
   Future<void> _refreshVerifiedAchievements() async {
     final uid = widget.monetization?.uid;
@@ -1031,9 +1052,11 @@ class _GameplayScreenState extends State<GameplayScreen>
     try {
       final status = await (gateway as RetentionGateway).status(uid);
       if (!mounted || widget.monetization?.uid != uid) return;
-      _verifiedProfile = status;
+      _verifiedProfile = status.serverNow == null
+          ? null
+          : (status: status, clock: TitleClock(status.serverNow!));
       _verifiedProfileOwner = uid;
-      _profileClock = Stopwatch()..start();
+
       _achievements?.confirmedActivity(
         login: status.bestLoginStreak,
         earned: status.earnedCoins,
@@ -1206,9 +1229,9 @@ class _GameplayScreenState extends State<GameplayScreen>
                     TextButton(
                       onPressed: () {
                         Navigator.pop(context);
-                        unawaited(_platformSettings());
+                        unawaited(_profile());
                       },
-                      child: const Text('Platform profile'),
+                      child: const Text('Player profile'),
                     ),
                   if (_preparing || _game.result != null)
                     TextButton(
@@ -1438,6 +1461,13 @@ class _GameplayScreenState extends State<GameplayScreen>
               },
             ),
           ),
+          if (!_intro && !_suspended && (_preparing || result != null))
+            SafeArea(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: UnlockNotice(_notices),
+              ),
+            ),
           if (_intro)
             const Positioned.fill(
               child: ColoredBox(

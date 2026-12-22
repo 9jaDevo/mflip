@@ -5,6 +5,7 @@ import '../../engine/retention/retention_rules.dart';
 import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
+import '../profile/seasonal_title_badge.dart';
 import '../shop/shop_art.dart';
 
 const spinPrizes = [50, 75, 100, 150, -1, 250];
@@ -36,6 +37,7 @@ class _DailyVaultScreenState extends State<DailyVaultScreen> {
   double turns = 0;
   LeaderboardCategory category = LeaderboardCategory.weekly;
   List<Standing>? rows;
+  TitleClock? titleClock;
   Timer? midnight;
   @override
   void initState() {
@@ -63,6 +65,9 @@ class _DailyVaultScreenState extends State<DailyVaultScreen> {
     if (uid != null && wallet is RetentionGateway) {
       try {
         next = await (wallet as RetentionGateway).status(uid);
+        titleClock = next.serverNow == null
+            ? null
+            : TitleClock(next.serverNow!);
         if (page == 3 && wallet is CompetitionGateway) {
           scores = await (wallet as CompetitionGateway).leaderboard(
             uid,
@@ -624,6 +629,21 @@ class _DailyVaultScreenState extends State<DailyVaultScreen> {
                             ? 'You'
                             : 'QA · ${row.player.substring(0, math.min(6, row.player.length))}',
                       ),
+                      subtitle: titleClock == null
+                          ? null
+                          : TitleFlair(
+                              clock: titleClock!,
+                              awards: row.player == status?.player
+                                  ? status!.titles
+                                  : row.titles,
+                              humor:
+                                  widget
+                                      .service
+                                      ?.saves
+                                      .transactions['titleHumor'] !=
+                                  false,
+                              compact: true,
+                            ),
                       trailing: Text(
                         '${row.score}',
                         style: const TextStyle(color: jade),

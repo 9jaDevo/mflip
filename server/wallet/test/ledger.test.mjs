@@ -281,6 +281,26 @@ test('retention view reflects only this player’s settled prizes on the server 
   assert.equal((await competition.status('one')).free,null);
 });
 
+test('QA leaderboard flair expires, protects private humor and omits raw identities', async () => {
+  const { seasonalTitle } = await import('../seasonal.mjs');
+  const store = new MemoryTransactions();
+  let now = start;
+  const competition = new Competition(store, new Ledger(store), () => now);
+  const crown = seasonalTitle('vaultMaster', start);
+  const clown = seasonalTitle('clown', start);
+  await store.run(async tx => {
+    tx.set('board:all-time', {players:[{uid:'owner', score:200, stars:2, elapsedMs:20000}]});
+    tx.set('seasonalTitles:owner', {awards:[crown,clown]});
+  });
+  const [row] = await competition.scores('guest', 'allTime');
+  assert.deepEqual(row.titles, [crown]);
+  assert.equal(row.stars, 2);
+  assert.ok(!JSON.stringify(row).includes('owner'));
+  assert.deepEqual((await competition.scores('owner', 'allTime'))[0].titles, [crown,clown]);
+  now += 7 * day;
+  assert.deepEqual((await competition.scores('guest', 'allTime'))[0].titles, []);
+});
+
 test('server title contract enforces the award window and humor preference', async () => {
   const { seasonalTitle, activeTitles } = await import('../seasonal.mjs');
   const award = seasonalTitle('monthlySovereign', start);

@@ -7,6 +7,7 @@ import 'achievements.dart';
 class AchievementTracker {
   AchievementTracker(this.save);
   final SaveSession save;
+  void Function(Achievement)? onUnlock;
   Map<String, Object?> get _data =>
       (save.transactions['achievementEvidence'] as Map<String, Object?>?) ??
       const {};
@@ -98,6 +99,11 @@ class AchievementTracker {
       final unlocked = item.unlocked(p.achievements);
       final (current, target) = switch (item) {
         Achievement.warmup => (_count('pairs'), 25),
+        Achievement.tripleChain => (_count('combo'), 5),
+        Achievement.chainLegend => (_count('combo'), 6),
+        Achievement.dailyReturn => (_count('login'), 2),
+        Achievement.weekWarrior => (_count('login'), 7),
+        Achievement.streakKeeper => (p.winStreakCount, 3),
         Achievement.chainBreaker => (_count('chains'), 10),
         Achievement.frostbite => (_count('frost'), 15),
         Achievement.goldenTouch => (threeStars.length, 3),
@@ -150,7 +156,7 @@ class AchievementTracker {
       unshakable: _count('unshakable') > 0,
     );
     for (final item in evidence.qualified) {
-      p.unlockAchievement(item.id);
+      if (p.unlockAchievement(item.id)) onUnlock?.call(item);
     }
   }
 }

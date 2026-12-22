@@ -15,11 +15,12 @@ class SagaMapScreen extends StatefulWidget {
     required this.levels,
     this.onClaim,
     this.onShop,
+    this.onProfile,
     this.onChestAward,
     this.status,
   });
   final Widget? status;
-  final VoidCallback? onShop;
+  final VoidCallback? onShop, onProfile;
   final ValueChanged<int>? onChestAward;
   final SessionProgress progress;
   final List<LevelConfig> levels;
@@ -111,30 +112,50 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                 Row(
                   children: [
                     const BackButton(),
-                    const Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Saga Map',
-                          style: TextStyle(
-                            fontFamily: 'serif',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 23,
-                            color: _gold,
+                    Expanded(
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        children: [
+                          const Text(
+                            'Saga Map',
+                            style: TextStyle(
+                              fontFamily: 'serif',
+                              fontWeight: FontWeight.bold,
+                              fontSize: 23,
+                              color: _gold,
+                            ),
                           ),
-                        ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.star_rounded,
+                                  color: _gold,
+                                  size: 21,
+                                ),
+                                Text('$stars/60'),
+                                const SizedBox(width: 10),
+                                const Icon(
+                                  Icons.monetization_on_rounded,
+                                  color: _gold,
+                                  size: 19,
+                                ),
+                                Text(' ${progress.coins}'),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const Icon(Icons.star_rounded, color: _gold, size: 21),
-                    Text('$stars/60'),
-                    const SizedBox(width: 10),
-                    const Icon(
-                      Icons.monetization_on_rounded,
-                      color: _gold,
-                      size: 19,
-                    ),
-                    Text(' ${progress.coins}'),
+                    if (widget.onProfile != null)
+                      IconButton(
+                        onPressed: widget.onProfile,
+                        tooltip: 'Player profile',
+                        icon: const Icon(Icons.person_outline, color: _gold),
+                      ),
                     if (widget.onShop != null)
                       IconButton(
                         onPressed: widget.onShop,

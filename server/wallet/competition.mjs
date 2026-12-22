@@ -230,6 +230,18 @@ export class Competition {
       }
       return rows.sort((a,b)=>b.score-a.score || a.elapsedMs-b.elapsedMs || a.uid.localeCompare(b.uid));
     });
-    return rows.map(({uid: player, ...row}) => ({...row, player: createHash('sha256').update(player).digest('hex').slice(0, 16)}));
+    if (!rows.length) return [];
+    // QA boards are capped at 51 entries. Read current awards separately
+    // from score validation. Never send a private UID or a stale title.
+    return this.store.run(async tx => {
+      const now = this.clock();
+      return Promise.all(rows.map(async ({uid: player, score, elapsedMs, stars}) => {
+        const record = await tx.get('seasonalTitles:' + player);
+        const titles = activeTitles(record?.awards, now).filter(award =>
+          award.id !== 'clown' || player === uid || record?.publicHumor === true);
+        return {score, elapsedMs, stars, titles,
+          player: createHash('sha256').update(player).digest('hex').slice(0, 16)};
+      }));
+    });
   }
 }

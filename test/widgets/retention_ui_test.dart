@@ -20,6 +20,10 @@ class _Server implements WalletGateway, RetentionGateway, CompetitionGateway {
     'date': '2026-12-21',
     'claimed': claimed,
     'player': 'myhash',
+    'serverNow': 10000,
+    'titles': [
+      {'id': 'speedDemon', 'awardedAt': 0, 'expiresAt': 604800000},
+    ],
     'tier': 'gold',
     'streak': 7,
     if (spun) 'free': {'coins': 150},
@@ -47,7 +51,7 @@ class _Server implements WalletGateway, RetentionGateway, CompetitionGateway {
     LeaderboardCategory category,
   ) async => category == LeaderboardCategory.friends
       ? []
-      : [(player: 'myhash', score: 900, elapsedMs: 24000)];
+      : [(player: 'myhash', score: 900, elapsedMs: 24000, titles: const [])];
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -140,6 +144,7 @@ void main() {
     expect(server.calls, 2);
     await tap('Leagues');
     expect(find.text('You'), findsOneWidget);
+    expect(find.text('mSpeed Demon'), findsOneWidget);
     expect(find.text('Gold Vault'), findsOneWidget);
     await tap('Friends');
     expect(find.text('No verified scores yet.'), findsOneWidget);

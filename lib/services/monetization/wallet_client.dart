@@ -37,7 +37,12 @@ abstract interface class ReceiptLookup {
 
 typedef DailyTicket = ({String id, String date});
 typedef DailyCrown = ({String date, int coins, int score, int stars});
-typedef Standing = ({String player, int score, int elapsedMs});
+typedef Standing = ({
+  String player,
+  int score,
+  int elapsedMs,
+  List<SeasonalAward> titles,
+});
 
 enum LeaderboardCategory { weekly, allTime, friends, cohort }
 
@@ -134,6 +139,7 @@ final class FirebaseWalletClient
           player: row['player'] as String,
           score: row['score'] as int,
           elapsedMs: row['elapsedMs'] as int,
+          titles: parseSeasonalAwards(row['titles']),
         ),
     ];
   }
