@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
+import '../desktop_panel.dart';
 import 'shop_art.dart';
 
 const _titles = {
@@ -260,8 +261,8 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
         backgroundColor: const Color(0xff191117),
         body: SafeArea(
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 940),
+            child: DesktopPanel(
+              designWidth: 940,
               child: Column(
                 children: [
                   Row(
@@ -365,10 +366,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
                               'Test Store · QA prices only',
                               style: TextStyle(color: gold),
                             ),
-                          pair(
-                            feature(ShopProduct.starter),
-                            feature(ShopProduct.vaultPass),
-                          ),
+                          pair(ShopProduct.starter, ShopProduct.vaultPass),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 14),
                             child: Text('Vault Coin Packs', style: _heading),
@@ -423,10 +421,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
                             },
                           ),
                           const SizedBox(height: 14),
-                          pair(
-                            feature(ShopProduct.boosterKit),
-                            feature(ShopProduct.removeAds),
-                          ),
+                          pair(ShopProduct.boosterKit, ShopProduct.removeAds),
                           if (service != null)
                             TextButton(
                               onPressed: () async {
@@ -460,20 +455,22 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
     fontWeight: FontWeight.bold,
     color: gold,
   );
-  Widget pair(Widget a, Widget b) => LayoutBuilder(
+  Widget pair(ShopProduct a, ShopProduct b) => LayoutBuilder(
     builder: (context, box) => box.maxWidth >= 640
-        ? Row(
-            spacing: 14,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: a),
-              Expanded(child: b),
-            ],
+        ? IntrinsicHeight(
+            child: Row(
+              spacing: 14,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: feature(a, paired: true)),
+                Expanded(child: feature(b, paired: true)),
+              ],
+            ),
           )
         : Column(
             spacing: 14,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [a, b],
+            children: [feature(a), feature(b)],
           ),
   );
 
@@ -506,7 +503,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
     child: const Text('Restore Purchases', style: TextStyle(color: gold)),
   );
 
-  Widget feature(ShopProduct sku) {
+  Widget feature(ShopProduct sku, {bool paired = false}) {
     final pass = sku == ShopProduct.vaultPass;
     final benefits = switch (sku) {
       ShopProduct.starter =>
@@ -568,6 +565,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
                 style: const TextStyle(fontSize: 12, color: Color(0xffb9dcd5)),
               ),
             ),
+          if (paired) const Spacer(),
           const SizedBox(height: 12),
           if (pass && active)
             FilledButton(
@@ -596,7 +594,9 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
     minimumSize: const Size(0, 48),
     padding: const EdgeInsets.symmetric(horizontal: 5),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-    textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+    textStyle: Theme.of(
+      context,
+    ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 15),
   );
   Widget buy(ShopProduct sku) {
     final owned = wallet?.owned.contains(sku.id) == true;

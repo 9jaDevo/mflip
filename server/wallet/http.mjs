@@ -4,6 +4,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { Ledger, SettlementError } from './ledger.mjs';
+import { syncCampaign } from './campaign.mjs';
 import { Competition } from './competition.mjs';
 import { admobEvent, revenueCatEvent } from './providers.mjs';
 
@@ -98,6 +99,7 @@ const server = createServer(async (req, res) => {
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
+    if (path === '/campaign-sync') return reply(res, 200, await syncCampaign(db, uid, data));
     if (['/retention-status', '/daily-start', '/daily-submit', '/leaderboard'].includes(path)) {
       if (!local || env.MFLIP_ENABLE_RETENTION_QA !== 'true') throw new SettlementError(404, 'route unavailable');
       const result = path === '/retention-status' ? await competition.status(uid)

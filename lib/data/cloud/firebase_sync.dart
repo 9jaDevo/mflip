@@ -2,12 +2,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import '../../services/device_platform.dart';
 import '../models/mflip_save_data.dart';
 import 'cloud_sync_service.dart';
+import 'http_campaign_repository.dart';
 
 /// Cloud support is opt-in through build configuration. Demo projects only
 /// connect to the supplied local emulators.
-Future<CloudSyncService?> configureFirebase() async {
+Future<CloudSyncService?> configureFirebase({
+  required DevicePlatform device,
+}) async {
   const host = String.fromEnvironment('MFLIP_FIREBASE_EMULATOR_HOST');
   const project = String.fromEnvironment('MFLIP_FIREBASE_PROJECT_ID');
   const apiKey = String.fromEnvironment('MFLIP_FIREBASE_API_KEY');
@@ -37,16 +41,31 @@ Future<CloudSyncService?> configureFirebase() async {
           ),
   );
   final auth = FirebaseAuth.instanceFor(app: app);
-  final firestore = FirebaseFirestore.instanceFor(app: app);
   if (host.isNotEmpty) {
     await auth.useAuthEmulator(host, 9099, automaticHostMapping: false);
+  }
+  final player = FirebasePlayerAuth(auth);
+  if (device == DevicePlatform.pc) {
+    const url = String.fromEnvironment('MFLIP_PC_CAMPAIGN_URL');
+    final endpoint = HttpCampaignRepository.parseEndpoint(
+      url,
+      localQa: host.isNotEmpty,
+    );
+    return CloudSyncService(
+      player,
+      HttpCampaignRepository(endpoint, (uid) async {
+        final user = auth.currentUser;
+        if (user?.uid != uid) return null;
+        return user!.getIdToken();
+      }, () => auth.currentUser?.uid),
+    );
+  }
+  final firestore = FirebaseFirestore.instanceFor(app: app);
+  if (host.isNotEmpty) {
     firestore.settings = const Settings(persistenceEnabled: false);
     firestore.useFirestoreEmulator(host, 8080, automaticHostMapping: false);
   }
-  return CloudSyncService(
-    FirebasePlayerAuth(auth),
-    FirestoreCampaignRepository(firestore),
-  );
+  return CloudSyncService(player, FirestoreCampaignRepository(firestore));
 }
 
 final class FirebasePlayerAuth implements PlayerAuth, PlatformRecoveryAuth {

@@ -10,6 +10,7 @@ import 'engine/progression/session_progress.dart';
 import 'features/events/event_route.dart';
 import 'features/gameplay/gameplay_screen.dart';
 import 'game/mflip_palette.dart';
+import 'services/device_platform.dart';
 import 'services/monetization/monetization_session.dart';
 
 final _eventRoutes = Provider((ref) => RouteObserver<ModalRoute<dynamic>>());
@@ -21,7 +22,13 @@ final sessionProvider = Provider((ref) => SessionProgress());
 /// Expects to be mounted under a `ProviderScope` (see `main.dart`).
 /// Opens the Sunlit Crypt gameplay screen.
 class MFlipApp extends ConsumerStatefulWidget {
-  const MFlipApp({super.key, this.saves, this.monetization});
+  const MFlipApp({
+    super.key,
+    this.saves,
+    this.monetization,
+    this.device = DevicePlatform.other,
+  });
+  final DevicePlatform device;
   final MonetizationSession? monetization;
   final SaveSession? saves;
 
@@ -74,11 +81,25 @@ class _MFlipAppState extends ConsumerState<MFlipApp> {
       title: 'mFlip',
       navigatorKey: _navigator,
       navigatorObservers: [eventRoutes],
+      builder: (context, child) => Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          final navigator = _navigator.currentState;
+          if (event.logicalKey == LogicalKeyboardKey.escape &&
+              navigator?.canPop() == true) {
+            if (event is KeyDownEvent) unawaited(navigator!.maybePop());
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: child!,
+      ),
       home: GameplayScreen(
         progress: widget.saves?.progress ?? ref.watch(sessionProvider),
         saves: widget.saves,
         monetization: widget.monetization,
         routeObserver: eventRoutes,
+        device: widget.device,
       ),
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

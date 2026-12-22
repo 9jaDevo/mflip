@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'data/cloud/firebase_sync.dart';
 import 'data/local/save_session.dart';
+import 'services/device_platform.dart';
 import 'services/monetization/admob_service.dart';
 import 'services/monetization/monetization_session.dart';
 import 'services/monetization/revenuecat_catalog.dart';
@@ -14,6 +15,7 @@ import 'services/monetization/wallet_client.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final device = await DevicePlatform.detect();
   final saves = await SaveSession.open();
   const useAds = bool.fromEnvironment('MFLIP_QA_ADS');
   const endpoint = String.fromEnvironment('MFLIP_QA_WALLET_URL');
@@ -21,12 +23,12 @@ Future<void> main() async {
   MonetizationSession? monetization;
   if (!kReleaseMode &&
       (useAds || endpoint.isNotEmpty) &&
-      await AdMobService.supported()) {
+      (device == DevicePlatform.pc || await AdMobService.supported())) {
     final uri = FirebaseWalletClient.qaEndpoint(endpoint);
     monetization = MonetizationSession(
       saves,
       ads: AdMobService(
-        enabled: useAds,
+        enabled: useAds && device != DevicePlatform.pc,
         ios: defaultTargetPlatform == TargetPlatform.iOS,
       ),
       wallet: uri == null ? null : FirebaseWalletClient(uri),
@@ -37,19 +39,20 @@ Future<void> main() async {
   }
   runApp(
     ProviderScope(
-      child: MFlipApp(saves: saves, monetization: monetization),
+      child: MFlipApp(saves: saves, monetization: monetization, device: device),
     ),
   );
   unawaited(saves.persist());
-  unawaited(_connect(saves, monetization));
+  unawaited(_connect(saves, monetization, device));
 }
 
 Future<void> _connect(
   SaveSession saves,
   MonetizationSession? monetization,
+  DevicePlatform device,
 ) async {
   try {
-    saves.cloud = await configureFirebase();
+    saves.cloud = await configureFirebase(device: device);
     await saves.sync();
     await monetization?.refresh();
     await monetization?.recoverAction();

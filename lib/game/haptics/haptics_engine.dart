@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 
 final class HapticsEngine {
   bool enabled = true;
+  bool hardwareAllowed = true;
 
   bool get supportsHaptics =>
+      hardwareAllowed &&
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);

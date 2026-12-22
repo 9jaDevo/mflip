@@ -85,6 +85,20 @@ final class VaultBoxComponent extends PositionComponent
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.3;
 
+  bool get hoverReady => isHovered && canPick(_slot.slotId);
+  static final _hoverLight = Paint()
+    ..shader = Gradient.radial(
+      const Offset(50, 48),
+      62,
+      const [
+        Color(0x00ffcc74),
+        Color(0x11ffcc74),
+        Color(0x42ffdfaa),
+        Color(0x00ffdfaa),
+      ],
+      const [0, .48, .69, 1],
+    );
+
   VaultSlot get snapshot => _slot;
   VaultVisual get visual => _visual;
 
@@ -223,6 +237,7 @@ final class VaultBoxComponent extends PositionComponent
   ];
 
   void _drawOverlays(Canvas canvas) {
+    if (hoverReady) canvas.drawCircle(const Offset(50, 48), 62, _hoverLight);
     if (_slot.modifier == SlotModifier.frost && _visual == VaultVisual.closed) {
       canvas.drawRRect(_warningBounds, _paint..color = const Color(0xa0136cb9));
       canvas.drawRRect(

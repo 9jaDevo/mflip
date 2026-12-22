@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
+import '../desktop_panel.dart';
 import 'achievements.dart';
 import 'vault_art.dart';
 
@@ -118,8 +119,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
       ),
       body: SafeArea(
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 910),
+          child: DesktopPanel(
+            designWidth: 910,
             child: ListView(
               key: ValueKey(rarity),
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 30),

@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/game.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:rive/rive.dart' as rive;
 
 import '../engine/fsm/game_state_machine.dart';
@@ -272,6 +274,26 @@ class MFlipGame extends FlameGame {
     } else {
       _handle(sequence);
     }
+  }
+
+  bool get hoverReady => _vaults.any((vault) => vault.hoverReady);
+
+  void endBoardHover(PointerExitEvent event) {
+    if (_disposed || !isAttached || event.kind != PointerDeviceKind.mouse) {
+      return;
+    }
+    // Flame clears its hovered components on the next move. Once the pointer
+    // leaves the GameWidget (or an overlay covers it), that move never arrives.
+    final outside = convertLocalToGlobalCoordinate(Vector2(-1, -1));
+    mouseDetector?.call(
+      PointerHoverEvent(
+        pointer: event.pointer,
+        device: event.device,
+        kind: event.kind,
+        position: Offset(outside.x, outside.y),
+      ),
+    );
+    if (!hoverReady) mouseCursor = SystemMouseCursors.basic;
   }
 
   bool canPick(int slotId) {
@@ -581,6 +603,10 @@ class MFlipGame extends FlameGame {
         ? 0
         : math.sin(shake.elapsed * 57) * (1 - shake.elapsed / .68) * 2.3;
     super.update(dt);
+    final cursor = hoverReady
+        ? SystemMouseCursors.click
+        : SystemMouseCursors.basic;
+    if (mouseCursor != cursor) mouseCursor = cursor;
   }
 
   void _advance(Duration elapsed) {

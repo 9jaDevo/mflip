@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flame/game.dart';
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,7 @@ import '../../engine/retention/retention_rules.dart' show DailyVault;
 import '../../game/components/boss_hud.dart';
 import '../../game/mflip_game.dart';
 import '../../game/themes/stage_theme.dart';
+import '../../services/device_platform.dart';
 import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
@@ -48,12 +50,16 @@ class GameplayScreen extends StatefulWidget {
   const GameplayScreen({
     super.key,
     this.encounterFixture,
+    this.device = DevicePlatform.other,
+    this.onGameReadyForInstrumentation,
     this.progress,
     this.saves,
     this.monetization,
     this.routeObserver,
   });
   final SaveSession? saves;
+  final DevicePlatform device;
+  final ValueChanged<MFlipGame>? onGameReadyForInstrumentation;
   final RouteObserver<ModalRoute<dynamic>>? routeObserver;
   final MonetizationSession? monetization;
   final SessionProgress? progress;
@@ -183,6 +189,8 @@ class _GameplayScreenState extends State<GameplayScreen>
   GameStateMachine? _restore;
   bool _restoreInvalid = false;
   bool _suspended = false;
+  bool _paused = false;
+  bool _mouse = false;
   bool _backgrounded = false, _covered = false;
   final _platform = const NativeGamingPlatform();
   PlatformGamingStatus _gamingStatus = PlatformGamingStatus.unavailable;
@@ -208,7 +216,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   void _updateSuspension() {
-    final suspended = _backgrounded || _covered;
+    final suspended = _backgrounded || _covered || _paused;
     if (suspended == _suspended) return;
     _suspended = suspended;
     _game.sound.setSuspended(suspended);
@@ -388,6 +396,9 @@ class _GameplayScreenState extends State<GameplayScreen>
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addEarlyKeyEventHandler(_desktopKey);
+    widget.onGameReadyForInstrumentation?.call(_game);
+    _game.haptics.hardwareAllowed = widget.device != DevicePlatform.pc;
     _intro =
         _retention &&
         !_game.progress.tutorialStarted &&
@@ -630,6 +641,7 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_desktopKey);
     widget.monetization?.authoritative.removeListener(_walletChanged);
     widget.routeObserver?.unsubscribe(this);
     _keyRefresh?.cancel();
@@ -1144,6 +1156,100 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
   }
 
+  bool get _canFlashShortcut {
+    final run = _game.run;
+    return !_preparing &&
+        _game.result == null &&
+        _daily == null &&
+        run != null &&
+        !run.isInputLocked &&
+        (!_retention ||
+            (run.level.levelId >= Booster.flash.unlock && !run.tutorial)) &&
+        (_game.flashPrice == null || _game.coins >= _game.flashPrice!);
+  }
+
+  KeyEventResult _desktopKey(KeyEvent event) {
+    if (_suspended ||
+        _intro ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<EditableText>() !=
+            null) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.escape &&
+        key != LogicalKeyboardKey.space &&
+        key != LogicalKeyboardKey.keyF &&
+        key != LogicalKeyboardKey.digit1 &&
+        key != LogicalKeyboardKey.digit2 &&
+        key != LogicalKeyboardKey.digit3 &&
+        key != LogicalKeyboardKey.digit4) {
+      return KeyEventResult.ignored;
+    }
+    // Consume repeats before they can activate a focused button or spend.
+    if (event is! KeyDownEvent) return KeyEventResult.handled;
+    final run = _game.run;
+    if (key == LogicalKeyboardKey.escape) {
+      if (!_preparing && run != null && _game.result == null) {
+        unawaited(_pauseDesktop());
+      } else if (Navigator.canPop(context)) {
+        unawaited(Navigator.maybePop(context));
+      } else if (_settingsReady) {
+        _settings();
+      }
+    } else if (key == LogicalKeyboardKey.digit4) {
+      // Wildcard uses the same pre-run equipment control as touch.
+      if (_preparing &&
+          _retention &&
+          _levels.isNotEmpty &&
+          _levels[_levelIndex].levelId >= Booster.wildcard.unlock) {
+        setState(() => _useWildcard = !_useWildcard);
+      }
+    } else if (key == LogicalKeyboardKey.digit2 ||
+        key == LogicalKeyboardKey.digit3) {
+      if (!_preparing &&
+          !_rewardBusy &&
+          _daily == null &&
+          run != null &&
+          !run.tutorial &&
+          !run.isInputLocked &&
+          _game.result == null) {
+        final booster = key == LogicalKeyboardKey.digit2
+            ? Booster.magnet
+            : Booster.bossShield;
+        _useBooster(booster);
+      }
+    } else if (_canFlashShortcut) {
+      _game.flash();
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _pauseDesktop() async {
+    _paused = true;
+    _updateSuspension();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Paused'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Resume'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) {
+        _paused = false;
+        _updateSuspension();
+      }
+    }
+  }
+
   void _settings() {
     unawaited(
       showDialog<void>(
@@ -1296,7 +1402,7 @@ class _GameplayScreenState extends State<GameplayScreen>
         run?.isInputLocked == false &&
         (_game.flashPrice == null || _game.coins >= _game.flashPrice!);
 
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: const Color(0xFF0D0912),
       body: Stack(
         fit: StackFit.expand,
@@ -1307,6 +1413,12 @@ class _GameplayScreenState extends State<GameplayScreen>
                 final side =
                     constraints.maxWidth >= 520 &&
                     constraints.maxWidth >= constraints.maxHeight * 1.35;
+                final desktop =
+                    side &&
+                    constraints.maxWidth >= 780 &&
+                    (widget.device == DevicePlatform.pc || _mouse);
+                final railWidth = (constraints.maxHeight * (16 / 9) * .13)
+                    .clamp(164.0, 292.0);
                 return Center(
                   child: AspectRatio(
                     key: GameplayScreen.stageKey,
@@ -1316,23 +1428,51 @@ class _GameplayScreenState extends State<GameplayScreen>
                       child: Flex(
                         direction: side ? Axis.horizontal : Axis.vertical,
                         children: [
-                          GameplayHud(
-                            side: side,
-                            game: _game,
-                            level: level,
-                            showRun: !_preparing,
-                            openSettings: _settingsReady ? _settings : null,
-                          ),
+                          if (desktop)
+                            _DesktopRail(
+                              key: const ValueKey('desktop-left-hud'),
+                              width: railWidth,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (!_preparing && run?.boss != null)
+                                    BossHud(run: run!, theme: _game.stageTheme),
+                                  if (!_preparing) DesktopCombo(_game),
+                                  const Padding(
+                                    padding: EdgeInsets.all(8),
+                                    child: Text(
+                                      'Esc · Pause',
+                                      style: TextStyle(color: cryptQuiet),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (!desktop)
+                            GameplayHud(
+                              side: side,
+                              game: _game,
+                              level: level,
+                              showRun: !_preparing,
+                              openSettings: _settingsReady ? _settings : null,
+                            ),
                           Expanded(
                             child: Column(
                               children: [
-                                if (!_preparing && run?.boss != null)
+                                if (!desktop &&
+                                    !_preparing &&
+                                    run?.boss != null)
                                   BossHud(run: run!, theme: _game.stageTheme),
                                 Expanded(
                                   child: Stack(
                                     fit: StackFit.expand,
                                     children: [
-                                      GameWidget<MFlipGame>(game: _game),
+                                      MouseRegion(
+                                        onExit: _game.endBoardHover,
+                                        child: GameWidget<MFlipGame>(
+                                          game: _game,
+                                        ),
+                                      ),
                                       if (_preparing)
                                         _panel(
                                           context,
@@ -1349,7 +1489,62 @@ class _GameplayScreenState extends State<GameplayScreen>
                               ],
                             ),
                           ),
-                          if (!_preparing && result == null)
+                          if (desktop)
+                            _DesktopRail(
+                              key: const ValueKey('desktop-right-hud'),
+                              width: railWidth,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  GameplayHud(
+                                    game: _game,
+                                    side: false,
+                                    desktop: true,
+                                    level: level,
+                                    showRun: !_preparing,
+                                    openSettings: _settingsReady
+                                        ? _settings
+                                        : null,
+                                  ),
+                                  if (_retention)
+                                    Padding(
+                                      padding: const EdgeInsets.all(8),
+                                      child: Text(
+                                        'Vault Heat · ${_game.progress.winStreakCount}/3',
+                                        style: const TextStyle(
+                                          color: cryptGold,
+                                        ),
+                                      ),
+                                    ),
+                                  if (!_preparing &&
+                                      result == null &&
+                                      run != null &&
+                                      _daily == null &&
+                                      !run.tutorial)
+                                    BoosterBar(
+                                      _game,
+                                      (b) => b == Booster.flash
+                                          ? _game.flash()
+                                          : _useBooster(b),
+                                      side: true,
+                                    ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(
+                                      _preparing
+                                          ? '4 · Equip Wildcard'
+                                          : 'Space / F / 1 · Flash\n2 · Magnet   3 · Shield',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: cryptQuiet,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (!desktop && !_preparing && result == null)
                             SizedBox(
                               width: side ? 136 : null,
                               child: Center(
@@ -1477,6 +1672,14 @@ class _GameplayScreenState extends State<GameplayScreen>
             ),
         ],
       ),
+    );
+    return Listener(
+      onPointerHover: (event) {
+        if (!_mouse && event.kind == PointerDeviceKind.mouse) {
+          setState(() => _mouse = true);
+        }
+      },
+      child: scaffold,
     );
   }
 
@@ -1879,6 +2082,29 @@ class _Intro extends StatelessWidget {
           style: TextStyle(color: cryptQuiet, fontSize: 12),
         ),
       ],
+    ),
+  );
+}
+
+class _DesktopRail extends StatelessWidget {
+  const _DesktopRail({super.key, required this.width, required this.child});
+
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Center(
+      child: SingleChildScrollView(
+        child: SizedBox(
+          width: width,
+          child: FittedBox(
+            fit: BoxFit.fitWidth,
+            child: SizedBox(width: width >= 280 ? 158 : 164, child: child),
+          ),
+        ),
+      ),
     ),
   );
 }

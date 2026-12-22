@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/local/save_session.dart';
 import '../../services/monetization/wallet_client.dart';
 import '../../services/platform_games/platform_games.dart';
+import '../desktop_panel.dart';
 import 'achievement_tracker.dart';
 import 'achievements_screen.dart';
 import 'seasonal_title_badge.dart';
@@ -197,8 +198,8 @@ class _PlayerProfileState extends State<PlayerProfile> {
             ),
           ),
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 940),
+            child: DesktopPanel(
+              designWidth: 940,
               child: LayoutBuilder(
                 builder: (context, b) => ListView(
                   padding: const EdgeInsets.all(14),

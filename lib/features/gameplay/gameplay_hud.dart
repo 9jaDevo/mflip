@@ -16,10 +16,11 @@ final class GameplayHud extends StatelessWidget {
     required this.level,
     required this.showRun,
     required this.openSettings,
+    this.desktop = false,
   });
 
   final MFlipGame game;
-  final bool side;
+  final bool side, desktop;
   final int level;
   final bool showRun;
   final VoidCallback? openSettings;
@@ -54,10 +55,11 @@ final class GameplayHud extends StatelessWidget {
                 warning: game.secondsRemaining <= 10,
               ),
             _Stat('PAIRS', '${run.board.pairsMatched}/${run.board.totalPairs}'),
-            _Stat(
-              'COMBO',
-              '${(ScoreCalculator.pairPoints(run.comboStreak.clamp(1, run.board.totalPairs)) / 100).toStringAsFixed(1)}×',
-            ),
+            if (!desktop)
+              _Stat(
+                'COMBO',
+                '${(ScoreCalculator.pairPoints(run.comboStreak.clamp(1, run.board.totalPairs)) / 100).toStringAsFixed(1)}×',
+              ),
           ],
           _Stat('VAULT COINS', '${game.coins}'),
           IconButton(
@@ -71,7 +73,7 @@ final class GameplayHud extends StatelessWidget {
     );
     return side
         ? SizedBox(
-            width: 138,
+            width: desktop ? 164 : 138,
             child: Center(child: SingleChildScrollView(child: stats)),
           )
         : stats;
@@ -145,4 +147,20 @@ class AssistBadge extends StatelessWidget {
       fontWeight: FontWeight.w800,
     ),
   );
+}
+
+class DesktopCombo extends StatelessWidget {
+  const DesktopCombo(this.game, {super.key});
+  final MFlipGame game;
+  @override
+  Widget build(BuildContext context) {
+    final run = game.run;
+    if (run == null) return const SizedBox.shrink();
+    final multiplier =
+        ScoreCalculator.pairPoints(
+          run.comboStreak.clamp(1, run.board.totalPairs),
+        ) /
+        100;
+    return _Stat('COMBO', '${multiplier.toStringAsFixed(1)}×');
+  }
 }

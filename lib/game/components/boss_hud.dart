@@ -51,7 +51,10 @@ class BossHud extends StatelessWidget {
                         semanticsValue: '${run.bossHp} of ${boss.maxHp}',
                       ),
                     ),
-                  Row(
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         defeated
@@ -61,25 +64,27 @@ class BossHud extends StatelessWidget {
                             : 'Swap in',
                         style: TextStyle(color: accent, fontSize: 11),
                       ),
-                      const SizedBox(width: 6),
                       if (!defeated)
-                        for (var i = 0; i < boss.interval; i++)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 3),
-                            child: Icon(
-                              Icons.diamond,
-                              size: 9,
-                              color: active || i < run.movesUntilBossSwap
-                                  ? accent
-                                  : const Color(0xff655469),
-                            ),
-                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < boss.interval; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 3),
+                                child: Icon(
+                                  Icons.diamond,
+                                  size: 9,
+                                  color: active || i < run.movesUntilBossSwap
+                                      ? accent
+                                      : const Color(0xff655469),
+                                ),
+                              ),
+                          ],
+                        ),
                       if (boss.maxHp > 0)
-                        Flexible(
-                          child: Text(
-                            '  ${run.bossHp}/${boss.maxHp} HP',
-                            style: TextStyle(color: accent, fontSize: 11),
-                          ),
+                        Text(
+                          '${run.bossHp}/${boss.maxHp} HP',
+                          style: TextStyle(color: accent, fontSize: 11),
                         ),
                     ],
                   ),

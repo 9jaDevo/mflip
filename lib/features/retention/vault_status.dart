@@ -289,27 +289,33 @@ class BoosterBar extends StatelessWidget {
                             size: const Size.square(25),
                             painter: _Sigil(b, color),
                           ),
-                          Text(
-                            const [
-                              'Flash',
-                              'Moves',
-                              'Magnet',
-                              'Shield',
-                              'Wild',
-                            ][b.index],
-                            style: TextStyle(
-                              color: color,
-                              fontSize: 10,
-                              height: 1.1,
-                              fontWeight: FontWeight.bold,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              const [
+                                'Flash',
+                                'Moves',
+                                'Magnet',
+                                'Shield',
+                                'Wild',
+                              ][b.index],
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 10,
+                                height: 1.1,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                          Text(
-                            caption,
-                            style: TextStyle(
-                              fontSize: 10,
-                              height: 1.2,
-                              color: color,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              caption,
+                              style: TextStyle(
+                                fontSize: 10,
+                                height: 1.2,
+                                color: color,
+                              ),
                             ),
                           ),
                         ],

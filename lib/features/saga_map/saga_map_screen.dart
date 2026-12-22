@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../engine/models/level_config.dart';
 import '../../engine/progression/session_progress.dart';
 import '../../game/themes/stage_theme.dart';
+import '../desktop_panel.dart';
 import 'chapter_art.dart';
 
 const _gold = Color(0xffffda83);
@@ -105,8 +106,8 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
       backgroundColor: _ink,
       body: SafeArea(
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 660),
+          child: DesktopPanel(
+            designWidth: 660,
             child: Column(
               children: [
                 Row(
