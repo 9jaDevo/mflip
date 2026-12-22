@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../engine/adaptive/performance_history.dart';
 import '../../engine/progression/session_progress.dart';
 import '../cloud/cloud_sync_service.dart';
 import '../models/mflip_save_data.dart';
@@ -43,13 +44,16 @@ final class SaveSession {
 
   Json? activeRun;
   final Json transactions;
+  late final history = PerformanceHistory(
+    transactions['adaptiveHistory'] as Json?,
+  );
   DateTime? lastSync;
   CloudSyncService? cloud;
   VoidCallback? onCampaignChanged;
   final localError = ValueNotifier<bool>(false);
   Future<void>? _sync;
   bool _syncRequested = false;
-  String? _lastUploaded;
+  (int, int, int)? _lastUploaded;
   final _rng = Random.secure();
 
   String newRunId() => List.generate(
@@ -61,9 +65,13 @@ final class SaveSession {
     SaveRepository? repository;
     try {
       repository = await AtomicSaveRepository.open();
-      final session = SaveSession(repository, await repository.load());
+      final initial = await repository.load();
+      final session = SaveSession(repository, initial);
       session.deletionPending =
           await (repository as AtomicSaveRepository).deletionProof() != null;
+      if (initial?.legacy == true && !session.deletionPending) {
+        await session.persist();
+      }
       return session;
     } on UnsupportedSaveVersion {
       return SaveSession(null, null)..localError.value = true;
@@ -89,7 +97,10 @@ final class SaveSession {
       run: activeRun,
       displayName: displayName,
       metadata: metadata,
-      transactions: Map.of(transactions),
+      transactions: {
+        ...transactions,
+        if (history.length > 0) 'adaptiveHistory': history.toJson(),
+      },
     );
     try {
       await target.write(save);
@@ -121,8 +132,9 @@ final class SaveSession {
     while (_syncRequested) {
       _syncRequested = false;
       final service = cloud!;
+      final started = progress.campaignStamp;
+      if (started == _lastUploaded) continue;
       final local = CampaignData.capture(progress);
-      if (canonicalJson(local.toJson()) == _lastUploaded) continue;
       try {
         final user = await service.auth.authenticate().timeout(
           const Duration(seconds: 15),
@@ -138,12 +150,13 @@ final class SaveSession {
         }
         final merged = await service.repository.merge(user.uid, local);
         if (deletionPending) return;
-        final before = canonicalJson(CampaignData.capture(progress).toJson());
+        final before = progress.campaignStamp;
         merged.apply(progress);
-        _lastUploaded = canonicalJson(merged.toJson());
+        // Another settlement during this request still needs an upload.
+        _lastUploaded = before == started ? progress.campaignStamp : null;
         lastSync = _clock().toUtc();
         await persist();
-        if (before != canonicalJson(CampaignData.capture(progress).toJson())) {
+        if (before != progress.campaignStamp) {
           onCampaignChanged?.call();
         }
       } on Exception {

@@ -10,6 +10,58 @@ import 'package:mflip/engine/progression/session_progress.dart';
 void main() {
   final local = CampaignData.capture(SessionProgress());
 
+  test('batch upload resumes at the first unacknowledged chapter', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final sent = <int>[];
+    var interrupted = false;
+    server.listen((request) async {
+      final data = readObject(
+        jsonDecode(await utf8.decoder.bind(request).join()),
+      );
+      if (data['after'] == null) {
+        final items = (data['batch'] as List? ?? [data]).cast<Json>();
+        expect(items.length, lessThanOrEqualTo(2));
+        final n = items.first['chapter']! as int;
+        sent.add(n);
+        if (n == 3 && !interrupted) {
+          interrupted = true;
+          request.response.statusCode = 503;
+        }
+      }
+      request.response.write(
+        jsonEncode({
+          'schemaVersion': 2,
+          'revision': 0,
+          'highest': 51,
+          'badges': <String>[],
+          'pages': <Json>[],
+        }),
+      );
+      await request.response.close();
+    });
+    final repo = HttpCampaignRepository(
+      Uri.parse('http://127.0.0.1:${server.port}/campaign-sync'),
+      (_) async => 'fixture',
+      () => 'qa',
+      batchChapters: 2,
+    );
+    final data = CampaignData(
+      highest: 51,
+      ranked: {},
+      unranked: {},
+      claims: {},
+      achievements: {},
+      standardV2: {
+        for (int i = 1; i <= 50; i++)
+          i: (stars: 2, bestScore: 980, bestTimeMicros: 24000000, ranked: true),
+      },
+    );
+    await expectLater(repo.merge('qa', data), throwsA(isA<HttpException>()));
+    await repo.merge('qa', data);
+    expect(sent, [1, 3, 3, 5]);
+  });
+
   test('PC endpoint requires HTTPS or an explicitly local QA loopback', () {
     expect(
       HttpCampaignRepository.parseEndpoint(
@@ -48,7 +100,13 @@ void main() {
       });
       await release.future;
       request.response.write(
-        jsonEncode({'schemaVersion': 1, 'progression': local.toJson()}),
+        jsonEncode({
+          'schemaVersion': 2,
+          'highest': 1,
+          'revision': 0,
+          'badges': <String>[],
+          'pages': <Json>[],
+        }),
       );
       await request.response.close();
     });
@@ -63,7 +121,7 @@ void main() {
     expect(await received.future, {
       'authorization': 'Bearer fixture-token',
       'path': '/campaign-sync',
-      'data': {'schemaVersion': 1, 'progression': local.toJson()},
+      'data': {'schemaVersion': 2, 'chapter': 1, 'progression': local.toJson()},
     });
     uid = 'other';
     release.complete();
@@ -76,7 +134,13 @@ void main() {
     server.listen((request) async {
       await request.drain<void>();
       request.response.write(
-        jsonEncode({'schemaVersion': 1, 'progression': local.toJson()}),
+        jsonEncode({
+          'schemaVersion': 2,
+          'highest': 1,
+          'revision': 0,
+          'badges': <String>[],
+          'pages': <Json>[],
+        }),
       );
       await request.response.close();
     });

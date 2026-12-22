@@ -218,6 +218,7 @@ class MFlipGame extends FlameGame {
     GameStateMachine? restored,
     int heat = 0,
     bool tutorial = false,
+    bool autoPair = true,
     bool useWildcard = false,
     bool useShield = false,
   }) {
@@ -227,13 +228,15 @@ class MFlipGame extends FlameGame {
         restored ??
         GameStateMachine(
           level,
-          seed: seed ?? _random.nextInt(2147483646),
+          seed: seed ?? level.canonicalSeed ?? _random.nextInt(2147483646),
           assistMode: assist,
           runId: runId,
           seedHeat: heat,
+          autoPair: autoPair,
           tutorial: tutorial,
         );
     if (restored == null &&
+        level.isCampaign &&
         useShield &&
         run.canShield &&
         (run.freeShield ||
@@ -244,6 +247,7 @@ class MFlipGame extends FlameGame {
       run.activateShield();
     }
     if (restored == null &&
+        level.isCampaign &&
         useWildcard &&
         run.canWildcard &&
         progress.spendBooster(Booster.wildcard, Booster.wildcard.coins)) {
@@ -315,7 +319,7 @@ class MFlipGame extends FlameGame {
     if (_disposed ||
         run == null ||
         run.isInputLocked ||
-        run.level.levelId == 100) {
+        !run.level.isCampaign) {
       return;
     }
     final price = flashPrice;
@@ -331,7 +335,7 @@ class MFlipGame extends FlameGame {
     final run = _run;
     if (_disposed ||
         run == null ||
-        run.level.levelId == 100 ||
+        !run.level.isCampaign ||
         (!free && run.level.levelId < booster.unlock)) {
       return false;
     }
@@ -361,7 +365,7 @@ class MFlipGame extends FlameGame {
     final run = _run;
     if (_disposed ||
         run == null ||
-        run.level.levelId == 100 ||
+        !run.level.isCampaign ||
         !run.continueAfterLoss()) {
       return false;
     }
@@ -424,7 +428,7 @@ class MFlipGame extends FlameGame {
       final id = vault.snapshot.slotId;
       vault.size.setValues(side, side);
       vault.position.setValues(
-        left + id % board.cols * stride,
+        left + board.column(id) * stride,
         top + id ~/ board.cols * stride,
       );
     }
@@ -436,14 +440,18 @@ class MFlipGame extends FlameGame {
     for (var i = 0; i < cue.slots.length; i++) {
       final id = cue.slots[i];
       final destination = cue.slots[(i + 1) % cue.slots.length];
-      final dx = (destination % cols - id % cols) * _stride;
+      final dx =
+          (_run!.board.column(destination) - _run!.board.column(id)) * _stride;
       final dy = (destination ~/ cols - id ~/ cols) * _stride;
       _swapArc.setValues(-dy, dx);
       _swapArc.scale(
         math.sin(math.pi * progress) * .43 * _stride / _swapArc.length,
       );
       _vaults[id].position.setValues(
-        _gridLeft + id % cols * _stride + dx * progress + _swapArc.x,
+        _gridLeft +
+            _run!.board.column(id) * _stride +
+            dx * progress +
+            _swapArc.x,
         _gridTop + id ~/ cols * _stride + dy * progress + _swapArc.y,
       );
     }
@@ -485,11 +493,13 @@ class MFlipGame extends FlameGame {
           sound.play(VaultSound.match, combo: comboStreak);
           haptics.mediumMatch();
         case GoldenPairAwarded():
-          _goldGranted = progress.awardGolden(
-            event,
-            runId: run.runId.isEmpty ? null : run.runId,
-            levelId: run.level.levelId,
-          );
+          _goldGranted = !run.level.isCampaign
+              ? 0
+              : progress.awardGolden(
+                  event,
+                  runId: run.runId.isEmpty ? null : run.runId,
+                  levelId: run.level.levelId,
+                );
           earned = _goldGranted;
           _showGoldCoins = _goldGranted > 0;
           _goldEffect = 1.35;
@@ -540,10 +550,10 @@ class MFlipGame extends FlameGame {
         case LevelWon(:final stars, :final score):
           final moves = run.movesRemaining * 75;
           final time = (run.timeRemaining?.inSeconds ?? 0) * 10;
-          final records = run.ranked ? progress.ranked : progress.unranked;
-          newHighScore = score > (records[run.level.levelId]?.bestScore ?? 0);
+          newHighScore =
+              run.ranked && score > progress.comparableScore(run.level);
           final first = progress.stars(run.level.levelId) == 0;
-          final award = run.level.levelId == 100
+          final award = !run.level.isCampaign
               ? 0
               : progress.unlocked(run.level.levelId)
               ? progress.complete(
@@ -555,7 +565,13 @@ class MFlipGame extends FlameGame {
                 )
               : event.coins; // Standalone encounter fixture outside campaign.
           earned = award;
-          doubleEligibleCoins = first && !run.level.isBoss ? award : 0;
+          doubleEligibleCoins =
+              run.level.isCampaign &&
+                  run.level.levelId <= 20 &&
+                  first &&
+                  !run.level.isBoss
+              ? award
+              : 0;
           result = (
             stars: stars,
             pairPoints: score - moves - time,
@@ -569,7 +585,7 @@ class MFlipGame extends FlameGame {
           sound.play(VaultSound.win);
           haptics.heavyWin();
         case LevelLost(:final reason):
-          progress.breakHeat(run.runId);
+          if (run.level.isCampaign) progress.breakHeat(run.runId);
           result = (
             stars: 0,
             pairPoints: run.score,
@@ -582,7 +598,7 @@ class MFlipGame extends FlameGame {
           _cue = null;
           sound.play(VaultSound.loss);
       }
-      onAchievementEvent?.call(run, event, earned);
+      if (run.level.isCampaign) onAchievementEvent?.call(run, event, earned);
     }
     if (result != null) run.showSummary();
     _checkpoint();

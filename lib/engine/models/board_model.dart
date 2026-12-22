@@ -11,10 +11,12 @@ final class BoardModel {
     required int rows,
     required int cols,
     required int seed,
+    int? activeSlots,
     Map<int, SlotModifier> modifiers = const {},
   }) {
     validateDimensions(rows, cols);
-    final count = rows * cols;
+    final count = activeSlots ?? rows * cols;
+    validateCount(rows, cols, count);
     for (final slotId in modifiers.keys) {
       RangeError.checkValueInInterval(slotId, 0, count - 1, 'slotId');
     }
@@ -41,7 +43,7 @@ final class BoardModel {
     for (final id in chains) {
       final neighbours = Iterable<int>.generate(
         count,
-      ).where((i) => !chains.contains(i) && _adjacent(id, i, cols));
+      ).where((i) => !chains.contains(i) && _adjacent(id, i, cols, count));
       if (neighbours.length <= chains.length) {
         throw ArgumentError('Unsafe chain placement at $id');
       }
@@ -56,9 +58,15 @@ final class BoardModel {
     ]);
   }
 
-  factory BoardModel.restore(int rows, int cols, List<VaultSlot> slots) {
+  factory BoardModel.restore(
+    int rows,
+    int cols,
+    List<VaultSlot> slots, {
+    int? activeSlots,
+  }) {
     validateDimensions(rows, cols);
-    if (slots.length != rows * cols) {
+    validateCount(rows, cols, slots.length);
+    if (slots.length != (activeSlots ?? rows * cols)) {
       throw const FormatException('Invalid slot count');
     }
     final relics = <RelicType, List<VaultSlot>>{};
@@ -98,7 +106,7 @@ final class BoardModel {
         if (free.contains(slot.slotId)) continue;
         if (free.any(
           (id) =>
-              _adjacent(id, slot.slotId, cols) &&
+              _adjacent(id, slot.slotId, cols, slots.length) &&
               relics[slots[id].relicId]!.every(
                 (mate) =>
                     free.contains(mate.slotId) ||
@@ -139,8 +147,24 @@ final class BoardModel {
     }
   }
 
-  static bool _adjacent(int a, int b, int width) =>
-      (a % width - b % width).abs() + (a ~/ width - b ~/ width).abs() == 1;
+  static void validateCount(int rows, int cols, int count) {
+    if (count.isOdd ||
+        count < 2 ||
+        count > rows * cols ||
+        count <= (rows - 1) * cols ||
+        (rows * cols - count).isOdd) {
+      throw ArgumentError('Invalid active layout');
+    }
+  }
+
+  static int _column(int id, int width, int count) =>
+      id % width +
+      (id >= count - count % width ? (width - count % width) ~/ 2 : 0);
+  int column(int id) => _column(id, cols, slots.length);
+  static bool _adjacent(int a, int b, int width, int count) =>
+      (_column(a, width, count) - _column(b, width, count)).abs() +
+          (a ~/ width - b ~/ width).abs() ==
+      1;
 
   bool canReveal(int slotId) =>
       slotId >= 0 &&
@@ -173,7 +197,9 @@ final class BoardModel {
     var board = _replaceRevealed(SlotState.matched);
     for (final slot in slots) {
       if (slot.modifier == SlotModifier.chained &&
-          revealed.any((s) => _adjacent(slot.slotId, s.slotId, cols))) {
+          revealed.any(
+            (s) => _adjacent(slot.slotId, s.slotId, cols, slots.length),
+          )) {
         board = board.changeFaceDownModifier(slot.slotId, SlotModifier.none);
       }
     }

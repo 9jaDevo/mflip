@@ -39,6 +39,8 @@ if (process.env.MFLIP_REFERRAL_EMULATOR === '1') {
       const publicChallenge = await loadChallenge(store,id);
       const ref = db.collection('phase5Progress').doc(uid);
       await ref.set({schemaVersion:1,progression:{}});
+      const chapter = ref.collection('chapters').doc('3');
+      await chapter.set({revision:1,page:{}});
       await db.collection('phase5Progress').doc(other).set({schemaVersion:1,progression:{}});
       await store.run(async tx => {
         tx.set('board:all-time',{players:[{uid,score:10},{uid:other,score:20}]});
@@ -58,6 +60,7 @@ if (process.env.MFLIP_REFERRAL_EMULATOR === '1') {
       assert.deepEqual(await finishDeletion(db,auth,key),{deleted:true});
       assert.equal(deletes,1);
       assert.equal((await ref.get()).exists,false);
+      assert.equal((await chapter.get()).exists,false);
       assert.equal((await db.collection('phase5Progress').doc(other).get()).exists,true);
       assert.equal(await loadChallenge(store,id),null);
       assert.equal((await store.run(tx=>tx.get('invite:'+publicChallenge.token))).disabled,true);

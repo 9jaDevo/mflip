@@ -11,6 +11,7 @@ service cloud.firestore {
       }
       allow get: if ownsSave();
       allow create, update: if ownsSave()
+        && (!exists(/databases/$(database)/documents/phase5Progress/$(uid)) || !("campaignV2" in resource.data))
         && request.resource.data.keys().hasOnly(['schemaVersion', 'progression'])
         && request.resource.data.schemaVersion == 1
         && request.resource.data.progression.keys().hasOnly([

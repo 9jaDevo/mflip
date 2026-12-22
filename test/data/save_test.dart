@@ -106,7 +106,7 @@ void main() {
     );
     expect(() => MFlipSave.decode(changed), throwsFormatException);
     final json = readObject(jsonDecode(save.encode()));
-    expect(json['schemaVersion'], 1);
+    expect(json['schemaVersion'], 2);
   });
 
   group('atomic files', () {

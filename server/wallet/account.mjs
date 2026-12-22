@@ -111,7 +111,7 @@ export async function finishDeletion(db, auth, proof) {
   if (job.state === 'complete') return { deleted: true };
   const uid = job.uid;
   await clearLedgerPersonalData(db, uid);
-  await db.collection('phase5Progress').doc(uid).delete();
+  await db.recursiveDelete(db.collection('phase5Progress').doc(uid));
   try { await auth.deleteUser(uid); }
   catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
   await ref.update({ state: 'complete' });

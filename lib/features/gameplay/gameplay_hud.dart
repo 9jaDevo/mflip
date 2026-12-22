@@ -36,7 +36,7 @@ final class GameplayHud extends StatelessWidget {
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          if (run?.level.levelId == 100)
+          if (run?.level.daily == true)
             const _Stat('DAILY', '6×4')
           else
             _Stat('LEVEL', '$level'),

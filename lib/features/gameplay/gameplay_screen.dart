@@ -8,9 +8,12 @@ import 'package:flutter/services.dart';
 
 import '../../data/local/feedback_preferences.dart';
 import '../../data/local/save_session.dart';
+import '../../engine/adaptive/performance_history.dart';
+import '../../engine/campaign/level_generator.dart';
 import '../../engine/fsm/game_state_machine.dart';
 import '../../engine/models/game_events.dart';
 import '../../engine/models/level_config.dart';
+import '../../engine/models/vault_slot.dart';
 import '../../engine/progression/session_progress.dart';
 import '../../engine/retention/retention_rules.dart' show DailyVault;
 import '../../game/components/boss_hud.dart';
@@ -88,6 +91,21 @@ class _GameplayScreenState extends State<GameplayScreen>
   final _prefs = FeedbackPreferences();
   List<LevelConfig> _levels = const [];
   int _levelIndex = 0;
+  final _generator = LevelGenerator();
+  LevelConfig get _selected =>
+      _levels.length == 1 ? _levels.first : _generator.resolve(_levelIndex + 1);
+  bool _practice = false, _autoPair = true;
+  Assistance _aid = Assistance.none;
+  final _sessionHistory = PerformanceHistory();
+  PerformanceHistory get _history => widget.saves?.history ?? _sessionHistory;
+  void _resetOptions() {
+    _practice = false;
+    _aid = Assistance.none;
+    _autoPair = true;
+    _useShield = false;
+    _useWildcard = false;
+  }
+
   bool _preparing = true;
   bool _assist = false;
   bool _muted = false;
@@ -163,7 +181,13 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   void _finishFailure() {
     final run = _game.run;
-    if (!_retention || run == null || _game.result?.loss == null) return;
+    if (run == null || _game.result?.loss == null) return;
+    if (run.practice) {
+      widget.saves?.checkpoint(null);
+      return;
+    }
+    _history.finish(run, won: false);
+    if (!_retention) return;
     _syncKeys();
     _game.progress.finishEnergy(
       run.runId,
@@ -179,6 +203,10 @@ class _GameplayScreenState extends State<GameplayScreen>
     _finishFailure();
     final run = _game.run;
     if (!_retention || run == null || _game.result != null) return false;
+    if (run.practice) {
+      widget.saves?.checkpoint(null);
+      return true;
+    }
     _syncKeys();
     _game.progress.finishEnergy(
       run.runId,
@@ -423,7 +451,6 @@ class _GameplayScreenState extends State<GameplayScreen>
   void initState() {
     super.initState();
     FocusManager.instance.addEarlyKeyEventHandler(_desktopKey);
-    widget.onGameReadyForInstrumentation?.call(_game);
     _game.haptics.hardwareAllowed = widget.device != DevicePlatform.pc;
     _intro =
         _retention &&
@@ -530,8 +557,13 @@ class _GameplayScreenState extends State<GameplayScreen>
             !(kDebugMode &&
                 const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0)) {
           final run = _game.run;
+          if (run?.practice == true) {
+            saves.checkpoint(settled ? null : data);
+            return;
+          }
           if (settled && _game.result?.loss == null && run != null) {
-            if (run.level.levelId == 100 &&
+            _history.finish(run, won: true);
+            if (run.level.daily &&
                 !run.assistMode &&
                 saves.transactions['dailyTicket'] == run.runId) {
               saves.transactions['dailySubmission'] = {
@@ -551,7 +583,7 @@ class _GameplayScreenState extends State<GameplayScreen>
           } else if (settled &&
               _game.result?.loss != null &&
               (run?.canContinue != true ||
-                  run?.level.levelId == 100 ||
+                  run?.level.daily == true ||
                   (run?.level.levelId ?? 0) < Booster.extraMoves.unlock)) {
             _finishFailure();
             return;
@@ -564,6 +596,7 @@ class _GameplayScreenState extends State<GameplayScreen>
         }
       };
     }
+    widget.onGameReadyForInstrumentation?.call(_game);
     unawaited(_loadLevels());
     unawaited(_loadPreferences());
   }
@@ -604,7 +637,8 @@ class _GameplayScreenState extends State<GameplayScreen>
         if (fixture == null && saved != null) {
           try {
             final id = saved['levelId'] as int;
-            if (id == 100) {
+            if (saved['mode'] == 'daily' ||
+                (saved['mode'] == null && id == 100)) {
               final seed = saved['seed'] as int;
               _daily = DailyVault(
                 DateTime.utc(seed ~/ 10000, seed ~/ 100 % 100, seed % 100),
@@ -614,15 +648,31 @@ class _GameplayScreenState extends State<GameplayScreen>
               if (!_game.progress.unlocked(id)) {
                 throw const FormatException('Saved level locked');
               }
-              _restore = GameStateMachine.restore(levels[id - 1], saved);
+              final config = saved['config'];
+              final original = config is Map<String, Object?>
+                  ? LevelConfig.fromJson(config)
+                  : levels[id - 1];
+              if (original.rules == 2 &&
+                  original.canonicalSeed !=
+                      _generator.resolve(id).canonicalSeed) {
+                throw const FormatException('Wrong campaign seed');
+              }
+              _practice = original.mode == RunMode.practice;
+              _autoPair = saved['autoPair'] != false;
+              _aid = original.assistance == Assistance.full
+                  ? Assistance.none
+                  : original.assistance;
+              _assist = saved['assist'] == true;
+              _restore = GameStateMachine.restore(original, saved);
               _levelIndex = id - 1;
             }
           } on Object {
             _restoreInvalid = true;
+            widget.saves!.transactions['unrestoredRun'] = saved;
             widget.saves!.checkpoint(null);
           }
         }
-        _game.prepareLevel(_levels[_levelIndex]);
+        _game.prepareLevel(_selected);
         _loadFailed = false;
       });
       _refresh();
@@ -722,7 +772,8 @@ class _GameplayScreenState extends State<GameplayScreen>
       return;
     }
     _finishFailure();
-    if (_retention) {
+    if (daily != null) _resetOptions();
+    if (_retention && !_practice) {
       _syncKeys();
       if (_game.progress.vaultKeys == 0 && !_unlimited) {
         _refillKeys();
@@ -737,19 +788,36 @@ class _GameplayScreenState extends State<GameplayScreen>
       final fixtureMode =
           widget.encounterFixture != null ||
           (kDebugMode && const int.fromEnvironment('MFLIP_BOSS_LEVEL') != 0);
-      final level = daily?.level ?? _levels[_levelIndex];
+      final level =
+          daily?.level ??
+          (_practice
+              ? _generator.generate(
+                  _levelIndex + 1,
+                  practiceBias: _history.bias,
+                )
+              : PerformanceHistory.assist(
+                  _selected,
+                  _assist ? Assistance.full : _aid,
+                ));
       final attempt = ticket ?? widget.saves?.newRunId() ?? '';
       if (ticket != null) widget.saves!.transactions['dailyTicket'] = ticket;
       final tutorial =
-          _retention && level.levelId == 1 && !_game.progress.tutorialStarted;
+          _retention &&
+          level.isCampaign &&
+          level.levelId == 1 &&
+          !_game.progress.tutorialStarted;
       if (tutorial) _game.progress.markTutorialStarted();
-      final heat = _retention && daily == null
+      final heat = _retention && level.isCampaign
           ? _game.progress.beginAttempt(level.levelId, attempt)
           : 0;
       _game.startRun(
         level,
-        assist: daily != null ? false : _assist,
-        seed: daily?.seed ?? (fixtureMode || tutorial ? 41 : null),
+        assist: level.isCampaign && _assist,
+        autoPair: _autoPair,
+        seed:
+            daily?.seed ??
+            level.canonicalSeed ??
+            (fixtureMode || tutorial ? 41 : null),
         runId: attempt,
         heat: heat,
         tutorial: tutorial,
@@ -920,7 +988,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       Booster.wildcard: WalletAction.takeWildcard,
       Booster.extraMoves: WalletAction.takeExtraMoves,
     };
-    final level = _levels[_levelIndex].levelId;
+    final level = _selected.levelId;
     final booster = await showDialog<Booster>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1073,7 +1141,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     if (mounted && confirm == true && _abandon()) {
       setState(() {
         _daily = null;
-        _game.prepareLevel(_levels[_levelIndex], abandoned: true);
+        _game.prepareLevel(_selected, abandoned: true);
         _preparing = true;
       });
     }
@@ -1104,9 +1172,10 @@ class _GameplayScreenState extends State<GameplayScreen>
     if (!mounted) return;
     setState(() {
       if (id != null && _game.progress.unlocked(id)) {
+        _resetOptions();
         _levelIndex = id - 1;
         _daily = null;
-        _game.prepareLevel(_levels[_levelIndex]);
+        _game.prepareLevel(_selected);
         _preparing = true;
       }
     });
@@ -1142,11 +1211,12 @@ class _GameplayScreenState extends State<GameplayScreen>
   );
 
   Future<void> _next() async {
-    if (_levelIndex + 1 >= _levels.length) return;
+    if (_levelIndex + 1 >= LevelConfig.maxId || _levels.length == 1) return;
     if (!await _naturalTransition(LevelTransition.next) || !mounted) return;
     setState(() {
+      _resetOptions();
       _levelIndex++;
-      _game.prepareLevel(_levels[_levelIndex]);
+      _game.prepareLevel(_selected);
       _preparing = true;
     });
   }
@@ -1208,7 +1278,11 @@ class _GameplayScreenState extends State<GameplayScreen>
     final game = _game.run;
     final result = _game.result;
     final service = widget.monetization;
-    if (_preparing || game == null || result == null || service == null) {
+    if (_preparing ||
+        game == null ||
+        game.practice ||
+        result == null ||
+        service == null) {
       return true;
     }
     _startingTransition = true;
@@ -1263,6 +1337,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   bool get _canFlashShortcut {
     final run = _game.run;
     return !_preparing &&
+        !_practice &&
         _game.result == null &&
         _daily == null &&
         run != null &&
@@ -1305,14 +1380,16 @@ class _GameplayScreenState extends State<GameplayScreen>
     } else if (key == LogicalKeyboardKey.digit4) {
       // Wildcard uses the same pre-run equipment control as touch.
       if (_preparing &&
+          !_practice &&
           _retention &&
           _levels.isNotEmpty &&
-          _levels[_levelIndex].levelId >= Booster.wildcard.unlock) {
+          _selected.levelId >= Booster.wildcard.unlock) {
         setState(() => _useWildcard = !_useWildcard);
       }
     } else if (key == LogicalKeyboardKey.digit2 ||
         key == LogicalKeyboardKey.digit3) {
       if (!_preparing &&
+          !_practice &&
           !_rewardBusy &&
           _daily == null &&
           run != null &&
@@ -1524,11 +1601,12 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   @override
   Widget build(BuildContext context) {
-    final level = _levels.isEmpty ? 1 : _levels[_levelIndex].levelId;
+    final level = _levels.isEmpty ? 1 : _selected.levelId;
     final run = _game.run;
     final result = _preparing ? null : _game.result;
     final phase = run?.phase;
     final canFlash =
+        !_practice &&
         !_preparing &&
         _daily == null &&
         (!_retention || (run?.level.levelId ?? 0) >= Booster.flash.unlock) &&
@@ -1697,7 +1775,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                                           WrapCrossAlignment.center,
                                       alignment: WrapAlignment.center,
                                       children: [
-                                        if (run?.assistMode ?? false)
+                                        if (run?.assisted ?? false)
                                           const AssistBadge()
                                         else
                                           Text(
@@ -1722,7 +1800,14 @@ class _GameplayScreenState extends State<GameplayScreen>
                                             ),
                                           ),
                                         if (_retention && run != null) ...[
-                                          if (_daily != null)
+                                          if (run.practice)
+                                            const Text(
+                                              'Adaptive practice · Unranked',
+                                              style: TextStyle(
+                                                color: cryptGold,
+                                              ),
+                                            )
+                                          else if (_daily != null)
                                             Text(
                                               widget.saves?.transactions['dailyTicket'] ==
                                                       run.runId
@@ -1856,21 +1941,28 @@ class _GameplayScreenState extends State<GameplayScreen>
         ),
       );
 
-  String _hint(int level) => switch (level) {
-    6 => 'Match beside a chain to break it',
-    7 => 'Gold pair • +75 coins and +2 moves',
-    8 => 'Tap ice once to crack it, again to reveal',
-    9 => 'Vault Tremor • two vaults swap halfway',
-    11 ||
-    12 ||
-    13 ||
-    14 ||
-    16 ||
-    17 ||
-    18 ||
-    19 => 'Match beside chains and tap ice to crack it',
-    _ => 'Match every relic pair',
-  };
+  String _hint(int level) {
+    if (_levels.isEmpty) return 'Match every relic pair';
+    final config = _practice
+        ? _generator.generate(level, practiceBias: _history.bias)
+        : _selected;
+    final modifiers = config.modifiers.values;
+    if (config.tremor) return 'Vault Tremor • two vaults swap halfway';
+    if (modifiers.contains(SlotModifier.golden)) {
+      return level <= 20 && !_practice
+          ? 'Gold pair • +75 coins and +2 moves'
+          : 'Golden pair • +2 moves';
+    }
+    if (modifiers.contains(SlotModifier.chained)) {
+      return modifiers.contains(SlotModifier.frost)
+          ? 'Match beside chains and tap ice to crack it'
+          : 'Match beside a chain to break it';
+    }
+    if (modifiers.contains(SlotModifier.frost)) {
+      return 'Tap ice once to crack it, again to reveal';
+    }
+    return 'Match every relic pair';
+  }
 
   String _cost(Booster b) {
     final owned = _game.progress.boosterCount(b);
@@ -1883,9 +1975,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       const Icon(Icons.wb_sunny_outlined, color: cryptGold, size: 29),
       const SizedBox(height: 5),
       Text(
-        StageTheme.forChapter(
-          _levels.isEmpty ? 1 : _levels[_levelIndex].chapter,
-        ).title,
+        StageTheme.forChapter(_levels.isEmpty ? 1 : _selected.chapter).title,
         textAlign: TextAlign.center,
         style: const TextStyle(
           fontFamily: 'serif',
@@ -1897,32 +1987,102 @@ class _GameplayScreenState extends State<GameplayScreen>
       ),
       const SizedBox(height: 6),
       Text(
-        'Level $level · ${(_levels.isEmpty ? null : _levels[_levelIndex].boss?.name) ?? _hint(level)}',
+        'Level $level · ${(_levels.isEmpty ? null : _selected.boss?.name) ?? _hint(level)}',
         textAlign: TextAlign.center,
         style: const TextStyle(color: cryptQuiet, fontSize: 12),
       ),
       const SizedBox(height: 8),
-      SwitchListTile(
-        key: const ValueKey('assist-toggle'),
-        value: _assist,
-        onChanged: (value) {
-          setState(() => _assist = value);
-          final saves = widget.saves;
-          if (saves != null) {
-            saves.assist = value;
-            unawaited(saves.persist());
-          }
-        },
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: const Text('Assist Mode', style: TextStyle(color: cryptText)),
-        subtitle: const Text(
-          'Longer peek, extra moves, no timer',
-          style: TextStyle(color: cryptQuiet, fontSize: 11),
+      if (!_practice)
+        SwitchListTile(
+          key: const ValueKey('assist-toggle'),
+          value: _assist,
+          onChanged: (value) {
+            setState(() {
+              _assist = value;
+              _aid = Assistance.none;
+            });
+            final saves = widget.saves;
+            if (saves != null) {
+              saves.assist = value;
+              unawaited(saves.persist());
+            }
+          },
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Assist Mode', style: TextStyle(color: cryptText)),
+          subtitle: const Text(
+            'Longer peek, extra moves, no timer',
+            style: TextStyle(color: cryptQuiet, fontSize: 11),
+          ),
         ),
-      ),
-      if (_assist) const AssistBadge(),
-      if (_assist && _retention && _game.progress.winStreakCount > 0)
+      if (_assist && !_practice) const AssistBadge(),
+      if (level > 1 && _levels.length > 1) ...[
+        if (!_practice && !_assist && _game.progress.winStreakCount >= 2)
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Heat · Match one pair automatically'),
+            subtitle: const Text(
+              'Turn off to build your entire combo. Keep your Heat tier.',
+            ),
+            value: _autoPair,
+            onChanged: (on) => setState(() => _autoPair = on ?? true),
+          ),
+        if (!_practice && !_assist && _history.failures(level) >= 2)
+          Text(
+            _history.offer(level) == Assistance.full
+                ? 'Try free Assist Mode above, or retry standard.'
+                : 'Tip · Remember one pair at a time. Start at an edge.',
+            style: const TextStyle(color: cryptGold),
+          ),
+        if (!_practice && !_assist && _history.failures(level) >= 3)
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            children: [
+              for (final choice in [
+                Assistance.none,
+                Assistance.peek,
+                if (_history.failures(level) >= 4) Assistance.moves,
+              ])
+                ChoiceChip(
+                  selected: _aid == choice,
+                  label: Text(switch (choice) {
+                    Assistance.peek => '+1.5s peek',
+                    Assistance.moves => '+20% moves',
+                    _ => 'Standard',
+                  }),
+                  onSelected: (_) => setState(() => _aid = choice),
+                ),
+            ],
+          ),
+        if (!_practice && !_assist && _aid != Assistance.none)
+          const AssistBadge(),
+        SwitchListTile(
+          key: const ValueKey('adaptive-practice'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: _practice,
+          title: const Text(
+            'Adaptive practice',
+            style: TextStyle(color: cryptGold),
+          ),
+          subtitle: Text(
+            _practice
+                ? 'Free · ${_generator.generate(level, practiceBias: _history.bias).activeSlots} vaults · Unranked · No rewards'
+                : 'Practice for free with difficulty tuned on this device.',
+          ),
+          onChanged: (v) => setState(() {
+            _practice = v;
+            _useShield = false;
+            _useWildcard = false;
+          }),
+        ),
+      ],
+      if (!_practice &&
+          _assist &&
+          _retention &&
+          _game.progress.winStreakCount > 0)
         const Text(
           'Heat bonuses are inactive in Assist Mode.',
           textAlign: TextAlign.center,
@@ -1940,7 +2100,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                 )
               : const SizedBox.shrink(),
         ),
-      if (_retention) ...[
+      if (_retention && !_practice) ...[
         _status(),
         if (level >= Booster.wildcard.unlock)
           CheckboxListTile(
@@ -1949,7 +2109,7 @@ class _GameplayScreenState extends State<GameplayScreen>
             onChanged: (value) => setState(() => _useWildcard = value ?? false),
           ),
         if (_levels.isNotEmpty &&
-            _levels[_levelIndex].isBoss &&
+            _selected.isBoss &&
             (level >= Booster.bossShield.unlock || _heatShield))
           CheckboxListTile(
             title: Text(
@@ -1981,7 +2141,7 @@ class _GameplayScreenState extends State<GameplayScreen>
             backgroundColor: cryptGold,
             foregroundColor: cryptInk,
           ),
-          child: const Text('Enter the crypt'),
+          child: Text(_practice ? 'Start practice' : 'Enter the crypt'),
         ),
       Wrap(
         alignment: WrapAlignment.center,
@@ -2002,11 +2162,22 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   Widget _resultPanel(RunResult result) {
     final won = result.loss == null;
-    final more = _daily == null && _levelIndex + 1 < _levels.length;
+    final more =
+        !_practice &&
+        _daily == null &&
+        _levels.length > 1 &&
+        _levelIndex + 1 < LevelConfig.maxId;
     return Column(
       key: const ValueKey('level-result'),
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_practice)
+          const Text(
+            'Practice · No progression or rewards',
+            style: TextStyle(color: cryptGold),
+          )
+        else if (_game.run?.assisted == true)
+          const AssistBadge(),
         if (won)
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -2055,7 +2226,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                 : 'No moves remaining',
             style: const TextStyle(color: cryptQuiet),
           ),
-        if (!won && _retention && _daily == null)
+        if (!won && !_practice && _retention && _daily == null)
           const Text(
             'A loss resets Vault Heat. Continuing keeps this attempt, but does not restore Heat.',
             textAlign: TextAlign.center,
@@ -2107,7 +2278,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                 : 'Verified · ${_verifiedCrown!.score} points · +${_verifiedCrown!.coins} coins',
             textAlign: TextAlign.center,
           ),
-        if (won && _daily == null)
+        if (won && !_practice && _daily == null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Chip(
@@ -2134,6 +2305,7 @@ class _GameplayScreenState extends State<GameplayScreen>
           children: [
             if (won &&
                 _daily == null &&
+                _game.run!.ranked &&
                 (_game.newHighScore || _game.run!.level.isBoss))
               ShareChallenge(
                 key: ObjectKey(_game.run!),
@@ -2146,6 +2318,7 @@ class _GameplayScreenState extends State<GameplayScreen>
             if (widget.monetization?.supportsVerifiedAds == true &&
                 !_rewardBusy) ...[
               if (!won &&
+                  !_practice &&
                   _game.run?.canContinue == true &&
                   _daily == null &&
                   (!_retention ||
@@ -2170,6 +2343,7 @@ class _GameplayScreenState extends State<GameplayScreen>
             ],
             if (_retention &&
                 !won &&
+                !_practice &&
                 _game.run?.canContinue == true &&
                 _daily == null &&
                 !_game.progress.settledRewards.contains(
@@ -2188,7 +2362,15 @@ class _GameplayScreenState extends State<GameplayScreen>
             _shopButton,
             if (won && more)
               FilledButton(onPressed: _next, child: const Text('Next Level')),
-            if (!won)
+            if (!won &&
+                !_practice &&
+                _daily == null &&
+                _history.failures(_levelIndex + 1) >= 1)
+              const Text(
+                'Free tips and assistance in Run options',
+                style: TextStyle(color: cryptGold),
+              ),
+            if (!won || _practice || _game.run?.assisted == true)
               TextButton(
                 onPressed: () {
                   _finishFailure();

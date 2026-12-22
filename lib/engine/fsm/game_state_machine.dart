@@ -49,17 +49,19 @@ final class GameStateMachine {
     this.runId = '',
     int seedHeat = 0,
     this.tutorial = false,
+    this.autoPair = true,
   }) : startingMoves = assistMode ? (level.moves * 7 + 4) ~/ 5 : level.moves,
        _timeRemaining = assistMode ? null : Duration(seconds: level.timerSec),
        _board = BoardModel.seeded(
          rows: level.rows,
          cols: level.cols,
+         activeSlots: level.activeSlots,
          seed: seed,
          modifiers: level.modifiers,
        ) {
     _movesRemaining = startingMoves;
     _heat = seedHeat.clamp(0, 3);
-    if (_heat >= 2 && !assistMode && !tutorial) {
+    if (receivedHeatPair) {
       final pair = _boosterPair();
       if (pair != null && _board.totalPairs > 1) _matchHidden(pair);
     }
@@ -67,11 +69,14 @@ final class GameStateMachine {
     if (level.tremor) _tremor = SeededRandom(seed + 104729);
     final definition = BossDefinition.forId(level.bossId);
     if (definition != null) {
-      if (definition.maxHp > 0 && definition.maxHp != _board.totalPairs) {
+      if (level.rules == 1 &&
+          definition.maxHp > 0 &&
+          definition.maxHp != _board.totalPairs) {
         throw ArgumentError('Guardian HP must equal the number of pairs.');
       }
       _boss = BossController(
         definition,
+        intervalOverride: level.rules == 2 ? level.boss!.swapEveryMoves : null,
         seed: seed,
         blockSwap: () => _shieldSwap() || (blockBossSwap?.call() ?? false),
       );
@@ -84,6 +89,22 @@ final class GameStateMachine {
   static const _assistPeek = Duration(seconds: 5);
 
   final String runId;
+  final bool autoPair;
+  bool get receivedHeatPair =>
+      autoPair &&
+      _heat >= 2 &&
+      !assistMode &&
+      !tutorial &&
+      board.totalPairs > 1;
+  Duration activeElapsed = Duration.zero;
+  bool get practice => level.mode == RunMode.practice;
+  bool get assisted => assistMode || level.assistance != Assistance.none;
+  int get maxBossHp => (boss?.maxHp ?? 0) == 0
+      ? 0
+      : level.rules == 2
+      ? board.totalPairs
+      : boss!.maxHp;
+  int get bossInterval => _boss?.interval ?? 0;
   final int seed;
   final _dailyTaps = <int>[];
   List<int> get dailyTaps => List.unmodifiable(_dailyTaps);
@@ -144,8 +165,12 @@ final class GameStateMachine {
     final time = _timeRemaining;
     return {
       'runId': runId,
+      'config': level.toJson(),
+      'mode': level.mode.name,
+      'activeMicros': activeElapsed.inMicroseconds,
+      'autoPair': autoPair,
       'seed': seed,
-      if (level.levelId == 100) 'dailyTaps': dailyTaps,
+      if (level.daily) 'dailyTaps': dailyTaps,
       'tutorial': tutorial,
       'heat': _heat,
       'shield': _shield,
@@ -195,7 +220,9 @@ final class GameStateMachine {
     LevelConfig level,
     Map<String, Object?> data,
   ) {
-    if (data['levelId'] != level.levelId) {
+    if (data['levelId'] != level.levelId ||
+        (data['mode'] != null && data['mode'] != level.mode.name) ||
+        (level.rules == 2 && level.canonicalSeed != data['seed'])) {
       throw const FormatException('Wrong checkpoint level');
     }
     final run = GameStateMachine(
@@ -204,6 +231,10 @@ final class GameStateMachine {
       assistMode: data['assist'] as bool,
       runId: data['runId'] as String,
       tutorial: data['tutorial'] == true,
+      autoPair: data['autoPair'] != false,
+    );
+    run.activeElapsed = Duration(
+      microseconds: data['activeMicros'] as int? ?? 0,
     );
     final taps = (data['dailyTaps'] as List?)?.cast<int>() ?? const <int>[];
     if (taps.length > 55 || taps.any((tap) => tap < 0 || tap >= 24)) {
@@ -222,7 +253,12 @@ final class GameStateMachine {
           ),
         )
         .toList();
-    run._board = BoardModel.restore(level.rows, level.cols, slots);
+    run._board = BoardModel.restore(
+      level.rows,
+      level.cols,
+      slots,
+      activeSlots: level.activeSlots,
+    );
     run._movesRemaining = data['movesRemaining'] as int;
     final seconds = data['timerSecondsRemaining'] as num?;
     run._timeRemaining = seconds == null
@@ -241,6 +277,7 @@ final class GameStateMachine {
         bossState,
         cooldown,
         run._shieldSwap,
+        level.rules == 2 ? level.boss!.swapEveryMoves : null,
       );
     } else if (boss != null || bossState != null || cooldown != 0) {
       throw const FormatException('Invalid boss state');
@@ -498,6 +535,7 @@ final class GameStateMachine {
         next.rows,
         next.cols,
         next.slots,
+        activeSlots: level.activeSlots,
       ).reveal(first).reveal(second);
     } on FormatException {
       _board = original;
@@ -517,7 +555,7 @@ final class GameStateMachine {
   }
 
   final int startingMoves;
-  bool get ranked => !assistMode && level.levelId != 100;
+  bool get ranked => !assisted && level.isCampaign;
 
   GamePhase _phase = GamePhase.levelInit;
   BoardModel _board;
@@ -540,7 +578,7 @@ final class GameStateMachine {
 
   BossDefinition? get boss => _boss?.definition;
   int get bossHp {
-    final maxHp = boss?.maxHp ?? 0;
+    final maxHp = maxBossHp;
     return maxHp == 0 ? 0 : maxHp - _board.pairsMatched;
   }
 
@@ -591,7 +629,7 @@ final class GameStateMachine {
         (tutorial && slotId != tutorialTarget)) {
       return const [];
     }
-    if (level.levelId == 100 && _dailyTaps.length < 55) _dailyTaps.add(slotId);
+    if (level.daily && _dailyTaps.length < 55) _dailyTaps.add(slotId);
     if (_board.slots[slotId].modifier == SlotModifier.frost) {
       _board = _board.changeFaceDownModifier(slotId, SlotModifier.none);
       return [FrostCracked(slotId), BoardReconcileRequired(_board)];
@@ -712,6 +750,7 @@ final class GameStateMachine {
   List<GameEvent> advanceTime(Duration elapsed) {
     if (elapsed.isNegative) throw ArgumentError.value(elapsed, 'elapsed');
     final remaining = _timeRemaining;
+    if (_phase._clockRuns) activeElapsed += elapsed;
     if (!_phase._clockRuns || remaining == null) return const [];
     if (_freeze > Duration.zero) {
       final frozen = elapsed < _freeze ? elapsed : _freeze;
@@ -759,10 +798,16 @@ final class GameStateMachine {
         movesRemaining: _movesRemaining,
         startingMoves: startingMoves,
         maxCombo: _maxCombo,
+        requiredCombo:
+            level.rules == 2 && receivedHeatPair && board.totalPairs == 3
+            ? 2
+            : 3,
       );
       _score += ScoreCalculator.winBonus(_movesRemaining, _timeRemaining);
       return [
-        if (boss == BossDefinition.runicSentinel)
+        if (level.isCampaign &&
+            boss == BossDefinition.runicSentinel &&
+            level.levelId == 10)
           const CobaltCatacombsUnlocked(),
         LevelWon(stars, _score, ScoreCalculator.coinsForStars(stars)),
       ];

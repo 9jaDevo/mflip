@@ -9,7 +9,7 @@ enum StageTheme {
   final Color ink, accent;
 
   static StageTheme forChapter(int chapter) =>
-      chapter >= 2 ? cobaltCatacombs : sunlitCrypt;
+      chapter.isEven ? cobaltCatacombs : sunlitCrypt;
 
   /// Maps stone, engraving and light colors while baking the room texture.
   Color roomColor(int argb) {

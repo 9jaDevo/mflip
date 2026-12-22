@@ -11,6 +11,13 @@ abstract final class EconomyRules {
     _ => 200,
   };
 
+  static int endlessCoins(int id, int previous, int stars) {
+    if (stars <= previous) return 0;
+    if (id % 5 == 0) return previous == 0 ? 50 : 0;
+    const values = [0, 10, 15, 20];
+    return values[stars] - values[previous];
+  }
+
   static int clearCoins({
     required int previousStars,
     required int stars,

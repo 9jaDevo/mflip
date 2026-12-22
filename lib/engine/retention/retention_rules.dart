@@ -37,6 +37,7 @@ final class DailyVault {
   final int seed, rotation;
   LevelConfig get level => LevelConfig(
     levelId: 100,
+    mode: RunMode.daily,
     chapter: 1,
     rows: 4,
     cols: 6,

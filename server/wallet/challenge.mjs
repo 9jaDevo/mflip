@@ -1,3 +1,4 @@
+import { generateLevel } from './level-generator.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { SettlementError } from './ledger.mjs';
@@ -11,11 +12,11 @@ const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{32}$/.test
 const integer = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 export async function createChallenge(store, uid, data, now = Date.now()) {
   const { level, seed, name, points, combo, misses, version } = data;
-  const config = levels.find(row => row.levelId === level);
-  if (!uid || !config || version !== 1 || Object.keys(data).length !== 7 ||
+  const config = version === 2 ? generateLevel(level) : levels.find(row => row.levelId === level);
+  if (!uid || !config || ![1,2].includes(version) || (version === 2 && seed !== config.canonicalSeed) || Object.keys(data).length !== 7 ||
       typeof name !== 'string' || !name.trim() || [...name].length > 32 ||
       /[\p{Cc}\p{Cs}\p{Bidi_Control}<>]/u.test(name) ||
-      !integer(seed, 2147483645) || !integer(points, config.rows * config.cols * 175) ||
+      !integer(seed, 2147483645) || !integer(points, (config.activeSlots ?? config.rows * config.cols) * 175) ||
       points % 50 || !integer(combo, 12) || !integer(misses, 100)) {
     throw new SettlementError(400, 'invalid challenge');
   }
@@ -41,7 +42,7 @@ export async function loadChallenge(store, id, now = Date.now()) {
     catch (error) { if (error.status === 410) return null; throw error; }
     return challenge;
   });
-  return row?.expires > now && row.payload.version === 1 ? row.payload : null;
+  return row?.expires > now && [1,2].includes(row.payload.version) ? row.payload : null;
 }
 
 export function practicePage(template, token) {

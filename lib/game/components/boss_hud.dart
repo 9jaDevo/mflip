@@ -37,9 +37,9 @@ class BossHud extends StatelessWidget {
                       fontSize: 15,
                     ),
                   ),
-                  if (boss.maxHp > 0)
+                  if (run.maxBossHp > 0)
                     TweenAnimationBuilder<double>(
-                      tween: Tween(end: run.bossHp / boss.maxHp),
+                      tween: Tween(end: run.bossHp / run.maxBossHp),
                       duration: const Duration(milliseconds: 180),
                       builder: (context, value, _) => LinearProgressIndicator(
                         borderRadius: BorderRadius.circular(3),
@@ -48,7 +48,7 @@ class BossHud extends StatelessWidget {
                         color: accent,
                         backgroundColor: const Color(0xff483246),
                         semanticsLabel: 'Guardian HP',
-                        semanticsValue: '${run.bossHp} of ${boss.maxHp}',
+                        semanticsValue: '${run.bossHp} of ${run.maxBossHp}',
                       ),
                     ),
                   Wrap(
@@ -68,7 +68,7 @@ class BossHud extends StatelessWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (var i = 0; i < boss.interval; i++)
+                            for (var i = 0; i < run.bossInterval; i++)
                               Padding(
                                 padding: const EdgeInsets.only(right: 3),
                                 child: Icon(
@@ -81,9 +81,9 @@ class BossHud extends StatelessWidget {
                               ),
                           ],
                         ),
-                      if (boss.maxHp > 0)
+                      if (run.maxBossHp > 0)
                         Text(
-                          '${run.bossHp}/${boss.maxHp} HP',
+                          '${run.bossHp}/${run.maxBossHp} HP',
                           style: TextStyle(color: accent, fontSize: 11),
                         ),
                     ],

@@ -6,6 +6,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:mflip/engine/campaign/level_generator.dart';
 import 'package:mflip/engine/fsm/game_state_machine.dart';
 import 'package:mflip/features/gameplay/boss_encounter_fixture.dart';
 import 'package:mflip/features/gameplay/gameplay_screen.dart';
@@ -28,6 +29,8 @@ class _Soak extends StatefulWidget {
 }
 
 class _SoakState extends State<_Soak> {
+  static const v2 = bool.fromEnvironment('MFLIP_SOAK_V2');
+  final generator = LevelGenerator();
   int level = 10;
   int transitions = 0, reconciliations = 0, mismatches = 0, resizes = 0;
   int? previousVsync;
@@ -136,7 +139,11 @@ class _SoakState extends State<_Soak> {
           'QA Soak · ${widget.platform.name} · ${finished ? 'Capture complete' : '$minutes min'}',
         ),
         actions: [
-          for (final id in [10, 15])
+          for (final id in [
+            10,
+            15,
+            if (v2) ...[250, 500],
+          ])
             TextButton(
               onPressed: id == level
                   ? null
@@ -152,7 +159,9 @@ class _SoakState extends State<_Soak> {
       body: GameplayScreen(
         key: ValueKey(level),
         device: widget.platform,
-        encounterFixture: bossEncounterFixture(level),
+        encounterFixture: v2
+            ? generator.resolve(level)
+            : bossEncounterFixture(level),
         onGameReadyForInstrumentation: (created) {
           game = created;
           created.onReconciled = (count) {

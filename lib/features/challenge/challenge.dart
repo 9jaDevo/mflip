@@ -11,8 +11,11 @@ final class WebChallenge {
       seed = json['seed'] as int,
       points = json['points'] as int,
       token = json['token'] as String,
-      level = LevelConfig.fromJson(json['config'] as Map<String, dynamic>) {
-    if (json['version'] != 1 ||
+      level = LevelConfig.fromJson(
+        json['config'] as Map<String, dynamic>,
+      ).variant(mode: RunMode.challenge) {
+    if (json['version'] != level.rules ||
+        (level.rules == 2 && seed != level.canonicalSeed) ||
         level.timerSec != 60 ||
         seed < 0 ||
         seed >= 2147483646 ||

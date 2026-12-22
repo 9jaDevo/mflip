@@ -62,7 +62,7 @@ class _ShareChallengeState extends State<ShareChallenge> {
             'combo': run.maxCombo,
             'misses': run.misses,
             'name': widget.name,
-            'version': 1,
+            'version': run.level.rules,
           });
       if (!mounted || widget.uid != uid) return;
       link = url;

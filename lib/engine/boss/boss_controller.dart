@@ -8,17 +8,24 @@ import 'boss_definition.dart';
 typedef BossSwapGuard = bool Function();
 
 final class BossController {
-  BossController(this.definition, {required int seed, BossSwapGuard? blockSwap})
-    : _random = SeededRandom(seed + 104729),
-      _blockSwap = blockSwap;
+  BossController(
+    this.definition, {
+    this.intervalOverride,
+    required int seed,
+    BossSwapGuard? blockSwap,
+  }) : _random = SeededRandom(seed + 104729),
+       _blockSwap = blockSwap;
   final BossDefinition definition;
+  final int? intervalOverride;
+  int get interval => intervalOverride ?? definition.interval;
   BossController.restore(
     this.definition,
     int randomState,
     this._movesUntilSwap,
-    this._blockSwap,
-  ) : _random = SeededRandom.restore(randomState) {
-    if (_movesUntilSwap < 1 || _movesUntilSwap > definition.interval) {
+    this._blockSwap, [
+    this.intervalOverride,
+  ]) : _random = SeededRandom.restore(randomState) {
+    if (_movesUntilSwap < 1 || _movesUntilSwap > interval) {
       throw const FormatException('Invalid boss cooldown');
     }
   }
@@ -28,8 +35,7 @@ final class BossController {
   final BossSwapGuard? _blockSwap;
   int _movesUntilSwap = 0;
 
-  int get movesUntilSwap =>
-      _movesUntilSwap == 0 ? definition.interval : _movesUntilSwap;
+  int get movesUntilSwap => _movesUntilSwap == 0 ? interval : _movesUntilSwap;
 
   List<int> afterMove(BoardModel board, {required bool canAct}) {
     _movesUntilSwap = movesUntilSwap - 1;

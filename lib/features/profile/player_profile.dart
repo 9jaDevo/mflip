@@ -59,7 +59,10 @@ class _PlayerProfileState extends State<PlayerProfile> {
     final items = AchievementTracker(save).progress.toList();
     final snapshot = widget.snapshot();
     final tier = snapshot?.status.tier;
-    final stars = List.generate(20, (i) => progress.stars(i + 1));
+    final stars = List.generate(
+      10,
+      (i) => progress.stars((progress.currentChapter - 1) * 10 + i + 1),
+    );
     final earned = items.where((p) => p.unlocked).toList();
     final hero = VaultPanel(
       child: Column(
@@ -110,9 +113,9 @@ class _PlayerProfileState extends State<PlayerProfile> {
                 'Level ${progress.current}',
                 style: const TextStyle(fontWeight: FontWeight.bold, color: sun),
               ),
-              Text('${stars.where((n) => n > 0).length} / 20 cleared'),
+              Text('${progress.clearedCount} cleared'),
               Text(
-                '★ ${stars.fold<int>(0, (a, b) => a + b)} / 60',
+                '★ ${progress.lifetimeStars} lifetime · Chapter ${progress.currentChapter}',
                 style: const TextStyle(color: sun),
               ),
             ],

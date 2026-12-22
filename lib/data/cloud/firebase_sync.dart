@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
@@ -52,32 +51,20 @@ Future<CloudSyncService?> configureFirebase({
     _authEmulatorConfigured = true;
   }
   final player = FirebasePlayerAuth(auth);
-  if (device == DevicePlatform.pc) {
-    const url = String.fromEnvironment('MFLIP_PC_CAMPAIGN_URL');
-    final endpoint = HttpCampaignRepository.parseEndpoint(
-      url,
-      localQa: host.isNotEmpty,
-    );
-    return _configured = CloudSyncService(
-      player,
-      HttpCampaignRepository(endpoint, (uid) async {
-        final user = auth.currentUser;
-        if (user?.uid != uid) return null;
-        return user!.getIdToken();
-      }, () => auth.currentUser?.uid),
-    );
-  }
-  final firestore = FirebaseFirestore.instanceFor(app: app);
-  // The app owns its durable offline save. Remove any older SDK disk cache
-  // before the first read and keep subsequent campaign data in memory.
-  firestore.settings = const Settings(persistenceEnabled: false);
-  if (host.isNotEmpty) {
-    firestore.useFirestoreEmulator(host, 8080, automaticHostMapping: false);
-  }
-  await firestore.clearPersistence();
+  const shared = String.fromEnvironment('MFLIP_CAMPAIGN_URL');
+  const pc = String.fromEnvironment('MFLIP_PC_CAMPAIGN_URL');
+  final url = device == DevicePlatform.pc && pc.isNotEmpty ? pc : shared;
+  final endpoint = HttpCampaignRepository.parseEndpoint(
+    url,
+    localQa: host.isNotEmpty,
+  );
   return _configured = CloudSyncService(
     player,
-    FirestoreCampaignRepository(firestore),
+    HttpCampaignRepository(endpoint, (uid) async {
+      final user = auth.currentUser;
+      if (user?.uid != uid) return null;
+      return user!.getIdToken();
+    }, () => auth.currentUser?.uid),
   );
 }
 
@@ -142,34 +129,5 @@ final class FirebasePlayerAuth implements PlayerAuth, PlatformRecoveryAuth {
       throw StateError('Account link changed player identity');
     }
     return _identity(linked);
-  }
-}
-
-final class FirestoreCampaignRepository implements CampaignCloudRepository {
-  const FirestoreCampaignRepository(this.firestore);
-  final FirebaseFirestore firestore;
-  @override
-  Future<CampaignData> merge(String uid, CampaignData local) {
-    final ref = firestore.collection('phase5Progress').doc(uid);
-    return firestore.runTransaction((transaction) async {
-      final remote = (await transaction.get(ref)).data();
-      if (remote != null && remote['schemaVersion'] != 1) {
-        throw const FormatException('Unknown cloud save version');
-      }
-      final merged = remote == null
-          ? local
-          : local.merge(
-              CampaignData.fromJson(readObject(remote['progression'])),
-            );
-      if (remote == null ||
-          canonicalJson(remote['progression']) !=
-              canonicalJson(merged.toJson())) {
-        transaction.set(ref, {
-          'schemaVersion': 1,
-          'progression': merged.toJson(),
-        });
-      }
-      return merged;
-    }, timeout: const Duration(seconds: 12));
   }
 }

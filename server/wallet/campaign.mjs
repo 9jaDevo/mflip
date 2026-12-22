@@ -1,3 +1,4 @@
+import { generateLevel, maxLevel } from './level-generator.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { SettlementError } from './ledger.mjs';
 
@@ -18,18 +19,18 @@ function integer(value, min, max) {
   return value;
 }
 
-function record(value, primary) {
+function record(value, primary, limit = 145) {
   object(value, primary ? [...recordFields, 'unrankedResult'] : recordFields);
   const { stars, bestScore, ranked, bestTimeSec } = value;
   requireValid(typeof ranked === 'boolean');
   requireValid(bestTimeSec == null || (typeof bestTimeSec === 'number' &&
-    Number.isFinite(bestTimeSec) && bestTimeSec >= 0 && bestTimeSec <= 145));
+    Number.isFinite(bestTimeSec) && bestTimeSec >= 0 && bestTimeSec <= limit));
   const micros = value.bestTimeMicros ?? (bestTimeSec == null ? null : Math.round(bestTimeSec * 1e6));
   return {
     stars: integer(stars, 1, 3),
     bestScore: integer(bestScore, 0, 100000),
     ranked,
-    bestTimeMicros: micros == null ? null : integer(micros, 0, 145000000),
+    bestTimeMicros: micros == null ? null : integer(micros, 0, limit * 1000000),
     bestTimeSec: micros == null ? null : micros / 1e6,
   };
 }
@@ -82,7 +83,7 @@ function merge(a, b) {
   const levels = {};
   for (const id of unique(Object.keys(a.levels), Object.keys(b.levels), ascending)) {
     const x = a.levels[id], y = b.levels[id];
-    const ranked = best(x?.ranked ? record(x, true) : null, y?.ranked ? record(y, true) : null);
+    const ranked = best(x?.ranked ? record(x, true, 600) : null, y?.ranked ? record(y, true, 600) : null);
     const assist = best(x?.ranked ? x.unrankedResult : x, y?.ranked ? y.unrankedResult : y);
     levels[id] = ranked && assist ? { ...ranked, unrankedResult: assist } : ranked ?? assist;
   }
@@ -97,6 +98,7 @@ function merge(a, b) {
 }
 
 export async function syncCampaign(db, uid, request, guard) {
+  if (request?.schemaVersion === 2) return syncPage(db, uid, request, guard);
   object(request, ['schemaVersion', 'progression']);
   requireValid(request.schemaVersion === 1);
   const incoming = campaign(request.progression);
@@ -118,5 +120,136 @@ export async function syncCampaign(db, uid, request, guard) {
     const result = { schemaVersion: 1, progression };
     if (!isDeepStrictEqual(remote, result)) transaction.set(ref, result);
     return result;
+  });
+}
+
+const empty = () => ({levels:{}, generated:{}, claimedMilestoneChests:[]});
+function validatePage(p, chapter) {
+  object(p, [...fields, 'campaignVersion','generated']);
+  requireValid(p.campaignVersion === 2);
+  const highest = integer(p.highestUnlockedLevel, 1, maxLevel);
+  const page = empty();
+  for (const key of ['levels','generated']) {
+    const ids = Array.from({length:10}, (_,i) => (chapter-1)*10+i+1)
+      .filter(id => id <= highest && (key === 'generated' || id <= 20));
+    object(p[key], ids.map(String));
+    for (const [id, row] of Object.entries(p[key])) {
+      const config = generateLevel(Number(id));
+      const limit = key === 'generated' ? config.timerSec+15 : 145;
+      const normalized = record(row,true,limit);
+      if ('unrankedResult' in row) {
+        const other = record(row.unrankedResult,false,limit);
+        requireValid(normalized.ranked && !other.ranked);
+        normalized.unrankedResult = other;
+      }
+      if (key === 'generated') {
+        const pairs = (config.activeSlots ?? config.rows*config.cols)/2;
+        for (const r of [normalized, normalized.unrankedResult].filter(Boolean)) {
+          const maxMoves = Math.ceil(config.moves*1.4)+7;
+          requireValid(r.bestScore <= pairs*350+maxMoves*75+limit*10);
+        }
+      }
+      page[key][id] = normalized;
+    }
+  }
+  const claims = p.claimedMilestoneChests;
+  requireValid(Array.isArray(claims) && claims.length<=3 && claims.every(id =>
+    Number.isInteger(id) && [3,7,0].includes(id%10) && (page.levels[id] || page.generated[id])));
+  page.claimedMilestoneChests = unique([],claims,ascending);
+  const badges = p.unlockedAchievements;
+  requireValid(Array.isArray(badges) && badges.length<=128 &&
+    badges.every(id => typeof id==='string' && /^[a-zA-Z0-9_]{1,80}$/.test(id)));
+  return page;
+}
+
+function mergePages(a,b) {
+  const wrap = levels => ({levels,highestUnlockedLevel:1,unlockedAchievements:[],claimedMilestoneChests:[]});
+  const combine = key => merge(wrap(a[key]),wrap(b[key])).levels;
+  return {levels:combine('levels'),generated:combine('generated'),
+    claimedMilestoneChests:unique(a.claimedMilestoneChests,b.claimedMilestoneChests,ascending)};
+}
+
+// Progress is never purchase, referral, competition or wallet evidence.
+// Retain the original v1 payload. The marker makes subsequent v1 writes fail closed.
+async function syncPage(db, uid, request, guard) {
+  const maxPages = 32, maxBytes = 60 * 1024;
+  const bytes = value => Buffer.byteLength(JSON.stringify(value));
+  requireValid(bytes(request)<=65536);
+  const pull = request.after !== undefined;
+  let limit, budget, incoming;
+  if (pull) {
+    object(request,['schemaVersion','after','limit','byteLimit']);
+    integer(request.after,0,Number.MAX_SAFE_INTEGER);
+    limit=integer(request.limit ?? 6,1,maxPages);
+    budget=integer(request.byteLimit ?? maxBytes,16384,maxBytes);
+  } else {
+    const batch = request.batch !== undefined;
+    object(request,batch?['schemaVersion','batch']:['schemaVersion','chapter','progression']);
+    const items = batch?request.batch:[{chapter:request.chapter,progression:request.progression}];
+    requireValid(Array.isArray(items)&&items.length>0&&items.length<=maxPages);
+    let last=0;
+    incoming=items.map(item=>{
+      object(item,['chapter','progression']);
+      const n=integer(item.chapter,last+1,Math.ceil(maxLevel/10));
+      last=n;
+      return {n,page:validatePage(item.progression,n),badges:item.progression.unlockedAchievements};
+    });
+  }
+  const root = db.collection('phase5Progress').doc(uid);
+  const pages = root.collection('chapters');
+  return db.runTransaction(async tx => {
+    if (guard) await guard(tx, db, uid);
+    const data = (await tx.get(root)).data();
+    let state = data?.campaignV2 && {...data.campaignV2};
+    const imported = new Map();
+    if (!state) {
+      requireValid(!data || data.schemaVersion===1);
+      const original = data ? campaign(data.progression) : null;
+      state = {highest:1,revision:0,badges:original?.unlockedAchievements ?? []};
+      for (const [id,row] of Object.entries(original?.levels ?? {})) {
+        const chapter = Math.ceil(Number(id)/10);
+        if (!imported.has(chapter)) imported.set(chapter,empty());
+        const page=imported.get(chapter);
+        page.levels[id]=row;
+        if (original.claimedMilestoneChests.includes(Number(id))) page.claimedMilestoneChests.push(Number(id));
+        state.highest=Math.max(state.highest,Number(id)+1);
+      }
+    }
+    if (pull) {
+      requireValid(data?.campaignV2 && request.after <= state.revision);
+      const changes = await tx.get(pages.where('revision','>',request.after).orderBy('revision').limit(limit));
+      const result={schemaVersion:2,pages:[],...state};
+      for(const doc of changes.docs){
+        result.pages.push(doc.data());
+        if(bytes(result)>budget){
+          result.pages.pop();
+          requireValid(result.pages.length>0);
+          break;
+        }
+      }
+      requireValid(bytes(result)<=budget);
+      return result;
+    }
+    // All reads precede writes. Import and the whole ordered batch commit together.
+    const stored = await tx.getAll(...incoming.map(({n})=>pages.doc(String(n))));
+    for(const [i,{n,page,badges}] of incoming.entries()){
+      const before=stored[i].data()?.page;
+      const merged=mergePages(before ?? imported.get(n) ?? empty(),page);
+      for(const id of unique(Object.keys(merged.levels),Object.keys(merged.generated),ascending)){
+        requireValid(Number(id)<=state.highest);
+        state.highest=Math.max(state.highest,Math.min(maxLevel,Number(id)+1));
+      }
+      state.badges=unique(state.badges,badges);
+      requireValid(state.badges.length<=128);
+      if(!isDeepStrictEqual(before,merged) &&
+        (Object.keys(merged.levels).length || Object.keys(merged.generated).length)) imported.set(n,merged);
+    }
+    for (const [chapter,page] of imported) {
+      tx.set(pages.doc(String(chapter)),{chapter,page,revision:++state.revision});
+    }
+    if (!data?.campaignV2 || imported.size || !isDeepStrictEqual(data.campaignV2,state)) {
+      tx.set(root,{campaignV2:state},{merge:true});
+    }
+    return {schemaVersion:2,...state};
   });
 }

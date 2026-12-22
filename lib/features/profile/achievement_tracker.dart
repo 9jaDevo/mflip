@@ -26,6 +26,10 @@ class AchievementTracker {
 
   void game(GameStateMachine run, GameEvent event, int coins) {
     _add('coins', coins);
+    if (!run.ranked) {
+      evaluate();
+      return;
+    }
     switch (event) {
       case PairMatched(:final comboStreak):
         _add('pairs', 1);
@@ -48,7 +52,9 @@ class AchievementTracker {
           if (run.level.levelId == 10 && run.boosterUses == 0) {
             _max('sentinel', 1);
           }
-          if ([20, 24].contains(run.board.slots.length) && run.misses == 0) {
+          if ([20, 24].contains(run.board.slots.length) &&
+              run.board.rows * run.board.cols == run.board.slots.length &&
+              run.misses == 0) {
             _max('flawless', 1);
           }
         }
@@ -91,10 +97,7 @@ class AchievementTracker {
 
   Iterable<AchievementProgress> get progress sync* {
     final p = save.progress;
-    final threeStars = List.generate(
-      20,
-      (index) => index + 1,
-    ).where((id) => p.stars(id) == 3).toList();
+    final threeStars = p.perfectEvidence;
     for (final item in Achievement.values) {
       final unlocked = item.unlocked(p.achievements);
       final (current, target) = switch (item) {
@@ -111,7 +114,10 @@ class AchievementTracker {
           threeStars.where((id) => id <= 10).length,
           10,
         ),
-        Achievement.flipChampion => (threeStars.length, 20),
+        Achievement.flipChampion => (
+          threeStars.where((id) => id <= 20).length,
+          20,
+        ),
         Achievement.relicHoarder => (
           _count('coins') + _count('verifiedCoins'),
           5000,
@@ -136,7 +142,7 @@ class AchievementTracker {
     final levels = List.generate(20, (i) => i + 1);
     final evidence = AchievementEvidence(
       clears: {...levels.where((id) => p.stars(id) > 0)},
-      perfect: {...levels.where((id) => p.stars(id) == 3)},
+      perfect: p.perfectEvidence,
       pairs: _count('pairs'),
       chains: _count('chains'),
       frost: _count('frost'),

@@ -155,7 +155,7 @@ enum Achievement {
   flipChampion(
     'm_flip_champion',
     'mFlip Champion',
-    'Earn three stars on all 20 campaign levels',
+    'Earn three stars on the first 20 campaign levels',
     AchievementRarity.platinum,
   ),
   noCrutches(

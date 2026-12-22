@@ -265,7 +265,7 @@ void main() {
           b == Booster.magnet || b == Booster.extraMoves ? 0 : 2,
         );
       }
-      expect(p.unlocked(21), isFalse);
+      expect(p.unlocked(21), isTrue);
       expect(SessionProgress().current, 1);
     },
   );

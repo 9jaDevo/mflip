@@ -34,9 +34,23 @@ class SagaMapScreen extends StatefulWidget {
 class _SagaMapScreenState extends State<SagaMapScreen> {
   SessionProgress get progress => widget.progress;
   final _scroll = ScrollController();
+  late int chapter;
+  void _change(int next, {bool locate = false}) {
+    setState(() => chapter = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      if (locate) {
+        _locate(false);
+      } else {
+        _scroll.jumpTo(0);
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    chapter = progress.currentChapter;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _locate(false);
     });
@@ -46,10 +60,12 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
     if (!_scroll.hasClients) return;
     final pos = _scroll.position;
     final index = progress.current - 1;
+    final desired = nodeY(index % 10) - pos.viewportDimension * .48;
+    // Don't leave only a slice of the chapter title on initial positioning.
     final offset =
-        ((index ~/ 10) * chapterHeight +
-                nodeY(index % 10) -
-                pos.viewportDimension * .48)
+        (desired < 96 && nodeY(index % 10) + 54 <= pos.viewportDimension
+                ? 0.0
+                : desired)
             .clamp(0.0, pos.maxScrollExtent);
     if (animate) {
       _scroll.animateTo(
@@ -75,7 +91,7 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
     setState(() {});
     await widget.onClaim?.call();
     if (!mounted) return;
-    final booster = reward.booster.label;
+    final booster = reward.booster?.label;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -83,7 +99,9 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
         icon: const Icon(Icons.auto_awesome, color: _gold, size: 42),
         title: const Text('Milestone chest'),
         content: Text(
-          '+${reward.coins} Vault Coins\n+1 $booster\n${reward.unlimitedKeys.inMinutes} min Unlimited Vault Keys',
+          booster == null
+              ? '+${reward.coins} Vault Coins'
+              : '+${reward.coins} Vault Coins\n+1 $booster\n${reward.unlimitedKeys.inMinutes} min Unlimited Vault Keys',
           textAlign: TextAlign.center,
           style: const TextStyle(height: 1.7, color: _gold),
         ),
@@ -99,10 +117,10 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final stars = widget.levels.fold(
-      0,
-      (sum, l) => sum + progress.stars(l.levelId),
-    );
+    final stars = List.generate(
+      10,
+      (i) => progress.stars((chapter - 1) * 10 + i + 1),
+    ).fold<int>(0, (a, b) => a + b);
     return Scaffold(
       backgroundColor: _ink,
       body: SafeArea(
@@ -138,7 +156,7 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                                   color: _gold,
                                   size: 21,
                                 ),
-                                Text('$stars/60'),
+                                Text('$stars/30'),
                                 const SizedBox(width: 10),
                                 const Icon(
                                   Icons.monetization_on_rounded,
@@ -165,7 +183,8 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                         icon: const Icon(Icons.storefront, color: _gold),
                       ),
                     IconButton(
-                      onPressed: () => _locate(true),
+                      onPressed: () =>
+                          _change(progress.currentChapter, locate: true),
                       tooltip: 'Current level',
                       icon: const Icon(Icons.my_location, color: _gold),
                     ),
@@ -181,6 +200,46 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                     label: const Text('Invite & Earn'),
                   ),
                 if (widget.status != null) widget.status!,
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Previous chapter',
+                      onPressed: chapter > 1
+                          ? () => _change(chapter - 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          children: [
+                            Text(
+                              'Chapter $chapter   ·   Level ${progress.current}',
+                              style: const TextStyle(
+                                color: _gold,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              '${progress.clearedCount} cleared   ·   ${progress.lifetimeStars} lifetime stars',
+                              style: const TextStyle(color: Color(0xff83f2d3)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Next chapter',
+                      onPressed:
+                          chapter < progress.currentChapter &&
+                              chapter * 10 < LevelConfig.maxId
+                          ? () => _change(chapter + 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
                 Expanded(
                   child: Scrollbar(
                     controller: _scroll,
@@ -188,62 +247,67 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                       controller: _scroll,
                       child: Column(
                         children: [
-                          for (var ch = 1; ch <= 2; ch++) _chapter(ch),
-                          for (final (id, title, color, icon) in const [
-                            (
-                              3,
-                              'Obsidian Foundry',
-                              Color(0xff893e2e),
-                              Icons.local_fire_department,
-                            ),
-                            (
-                              4,
-                              'Astral Treasury',
-                              Color(0xff56347a),
-                              Icons.nights_stay,
-                            ),
-                          ])
-                            Container(
-                              height: 112,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(colors: [color, _ink]),
+                          _chapter(chapter),
+                          if (progress.currentChapter <= 2 && chapter == 1)
+                            _chapter(2),
+                          if (progress.currentChapter <= 2)
+                            for (final (id, title, color, icon) in const [
+                              (
+                                3,
+                                'Obsidian Foundry',
+                                Color(0xff893e2e),
+                                Icons.local_fire_department,
                               ),
-                              child: Row(
-                                children: [
-                                  const SizedBox(width: 20),
-                                  Icon(icon, size: 44, color: _gold),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'CHAPTER 0$id    •    LOCKED',
-                                          style: const TextStyle(
-                                            letterSpacing: 2,
-                                            fontSize: 11,
-                                            color: _gold,
-                                          ),
-                                        ),
-                                        Text(
-                                          title,
-                                          style: const TextStyle(
-                                            fontFamily: 'serif',
-                                            fontSize: 21,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                              (
+                                4,
+                                'Astral Treasury',
+                                Color(0xff56347a),
+                                Icons.nights_stay,
+                              ),
+                            ])
+                              Container(
+                                height: 112,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [color, _ink],
                                   ),
-                                  const Icon(Icons.lock),
-                                  const SizedBox(width: 22),
-                                ],
+                                ),
+                                child: Row(
+                                  children: [
+                                    const SizedBox(width: 20),
+                                    Icon(icon, size: 44, color: _gold),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'CHAPTER 0$id    •    LOCKED',
+                                            style: const TextStyle(
+                                              letterSpacing: 2,
+                                              fontSize: 11,
+                                              color: _gold,
+                                            ),
+                                          ),
+                                          Text(
+                                            title,
+                                            style: const TextStyle(
+                                              fontFamily: 'serif',
+                                              fontSize: 21,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const Icon(Icons.lock),
+                                    const SizedBox(width: 22),
+                                  ],
+                                ),
                               ),
-                            ),
                         ],
                       ),
                     ),
@@ -269,7 +333,10 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
             Positioned.fill(
               child: RepaintBoundary(
                 child: CustomPaint(
-                  painter: ChapterArt(ch, progress.current - start),
+                  painter: ChapterArt(
+                    ch.isEven ? 2 : 1,
+                    progress.current - start,
+                  ),
                 ),
               ),
             ),
@@ -280,7 +347,7 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
               child: Column(
                 children: [
                   Text(
-                    '◆   CHAPTER 0$ch   ◆',
+                    '◆   CHAPTER ${ch.toString().padLeft(2, '0')}   ◆',
                     style: TextStyle(
                       color: theme.accent,
                       fontWeight: FontWeight.w800,
@@ -290,7 +357,11 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                   ),
                   FittedBox(
                     child: Text(
-                      theme.title,
+                      switch (ch) {
+                        3 => 'Obsidian Foundry',
+                        4 => 'Astral Treasury',
+                        _ => theme.title,
+                      },
                       style: const TextStyle(
                         color: Color(0xfffff5db),
                         fontFamily: 'serif',
@@ -303,7 +374,7 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                 ],
               ),
             ),
-            for (var i = 0; i < 10; i++) ...[
+            for (var i = 0; i < 10 && start + i < LevelConfig.maxId; i++) ...[
               Positioned(
                 left: nodeX(i) * width - 46,
                 top: nodeY(i) - 52,
@@ -325,10 +396,26 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
     ),
   );
 
+  Widget _number(int id) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(
+      '$id',
+      key: ValueKey('label-$id'),
+      maxLines: 1,
+      style: TextStyle(
+        fontSize: id >= 10000 ? 18 : 25,
+        fontWeight: FontWeight.w900,
+        color: Colors.white,
+      ),
+    ),
+  );
+
   Widget _node(int id) {
     final unlocked = progress.unlocked(id), stars = progress.stars(id);
     final current = id == progress.current && stars == 0;
-    final boss = widget.levels[id - 1].boss;
+    final boss = id % 5 == 0 && widget.levels.length >= 20
+        ? widget.levels[(id - 1) % 20].boss
+        : null;
     final status = stars > 0
         ? 'Completed'
         : current
@@ -387,18 +474,21 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                     shape: BoxShape.circle,
                     border: Border.all(color: rim.withValues(alpha: .65)),
                   ),
-                  child: Center(
-                    child: Text(
-                      '$id',
-                      style: const TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
+                  child: id < 1000000 ? Center(child: _number(id)) : null,
                 ),
               ),
+              if (id >= 1000000)
+                Container(
+                  width: 90,
+                  height: 23,
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: _ink,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: rim),
+                  ),
+                  child: _number(id),
+                ),
               if (boss != null)
                 const Positioned(
                   top: 0,
@@ -406,8 +496,8 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                 ),
               if (!unlocked)
                 const Positioned(
-                  right: 7,
-                  top: 43,
+                  right: 1,
+                  top: 13,
                   child: CircleAvatar(
                     radius: 11,
                     backgroundColor: _ink,
@@ -415,9 +505,10 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                   ),
                 ),
               if (current)
-                const Positioned(
+                Positioned(
                   left: 0,
-                  child: Icon(
+                  top: id >= 1000000 ? 7 : null,
+                  child: const Icon(
                     Icons.arrow_right_rounded,
                     size: 36,
                     color: _gold,

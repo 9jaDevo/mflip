@@ -36,7 +36,32 @@ final class BossConfig {
   };
 }
 
+enum RunMode { campaign, daily, practice, challenge }
+
+enum Assistance { none, peek, moves, full }
+
 final class LevelConfig {
+  static const maxId = 2147483647;
+  final RunMode mode;
+  final int rules, activeSlots;
+  final int? canonicalSeed;
+  final Assistance assistance;
+  bool get isCampaign => mode == RunMode.campaign;
+  bool get daily => mode == RunMode.daily;
+  LevelConfig variant({
+    RunMode? mode,
+    Assistance? assistance,
+    int? moves,
+    double? peekSec,
+    int? timerSec,
+  }) => LevelConfig.fromJson({
+    ...toJson(),
+    'mode': (mode ?? this.mode).name,
+    'assistance': (assistance ?? this.assistance).name,
+    'moves': moves ?? this.moves,
+    'peekSec': peekSec ?? this.peekSec,
+    'timerSec': timerSec ?? this.timerSec,
+  });
   LevelConfig({
     required this.levelId,
     required this.chapter,
@@ -45,14 +70,23 @@ final class LevelConfig {
     required this.moves,
     required this.timerSec,
     this.peekSec = 3,
+    this.rules = 1,
+    this.canonicalSeed,
+    int? activeSlots,
+    this.mode = RunMode.campaign,
+    this.assistance = Assistance.none,
     this.targetScore2Star,
     this.targetScore3Star,
     this.boss,
     this.tremor = false,
     Map<int, SlotModifier> modifiers = const {},
-  }) : modifiers = Map.unmodifiable(modifiers) {
+  }) : activeSlots = activeSlots ?? rows * cols,
+       modifiers = Map.unmodifiable(modifiers) {
     BoardModel.validateDimensions(rows, cols);
+    BoardModel.validateCount(rows, cols, this.activeSlots);
     if (levelId <= 0 ||
+        levelId > maxId ||
+        (rules != 1 && rules != 2) ||
         chapter <= 0 ||
         moves <= 0 ||
         timerSec <= 0 ||
@@ -62,7 +96,7 @@ final class LevelConfig {
         (targetScore3Star ?? 0) < 0) {
       throw ArgumentError('Invalid level configuration.');
     }
-    if (modifiers.keys.any((id) => id < 0 || id >= rows * cols)) {
+    if (modifiers.keys.any((id) => id < 0 || id >= this.activeSlots)) {
       throw ArgumentError.value(
         modifiers,
         'modifiers',
@@ -94,6 +128,13 @@ final class LevelConfig {
     }
     return LevelConfig(
       levelId: _positive(json, 'levelId'),
+      rules: json['rules'] as int? ?? 1,
+      activeSlots: json['activeSlots'] as int?,
+      canonicalSeed: json['canonicalSeed'] as int?,
+      mode: RunMode.values.byName(json['mode'] as String? ?? 'campaign'),
+      assistance: Assistance.values.byName(
+        json['assistance'] as String? ?? 'none',
+      ),
       chapter: _positive(json, 'chapter'),
       rows: _positive(json, 'rows'),
       cols: _positive(json, 'cols'),
@@ -128,6 +169,11 @@ final class LevelConfig {
 
   Map<String, Object?> toJson() => {
     'levelId': levelId,
+    if (rules != 1) 'rules': rules,
+    if (canonicalSeed != null) 'canonicalSeed': canonicalSeed,
+    if (activeSlots != rows * cols) 'activeSlots': activeSlots,
+    if (mode != RunMode.campaign) 'mode': mode.name,
+    if (assistance != Assistance.none) 'assistance': assistance.name,
     'chapter': chapter,
     'rows': rows,
     'cols': cols,

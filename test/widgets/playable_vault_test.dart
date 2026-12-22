@@ -123,7 +123,7 @@ void main() {
       }
       await tester.tap(_enter);
       await tester.pump();
-      game.update(3.1);
+      game.update(game.run!.level.peekSec + .1);
       game.pick(0);
       final run = game.run!;
       expect(run.isInputLocked, isTrue);
@@ -198,7 +198,7 @@ void main() {
     (tester) async {
       final game = await _open(tester);
       await _start(tester, game);
-      game.update(3);
+      game.update(game.run!.level.peekSec);
       _clear(game);
       await _flushUi(tester);
       await tester.ensureVisible(find.text('Saga Map'));
@@ -276,7 +276,7 @@ void main() {
         final run = game.run!;
         expect(run.level.levelId, n);
         expect(game.stageTheme, StageTheme.forChapter(run.level.chapter));
-        game.update(3);
+        game.update(game.run!.level.peekSec);
         var shifts = 0;
         for (var pair = 0; pair < run.board.totalPairs; pair++) {
           final a = run.board.slots
@@ -309,7 +309,8 @@ void main() {
           await _flushUi(tester);
         }
       }
-      expect(find.text('Next Level'), findsNothing);
+      expect(find.text('Next Level'), findsOneWidget);
+      expect(game.progress.current, 21);
       expect(diagnostics, everyElement(0));
       await tester.pumpWidget(const SizedBox());
     },
@@ -413,7 +414,7 @@ void main() {
       tester.getTopLeft(find.byKey(const ValueKey('flash-peek'))).dx,
       greaterThan(tester.getTopRight(_boardWidget).dx),
     );
-    game.update(3);
+    game.update(game.run!.level.peekSec);
     _clear(game);
     await _flushUi(tester);
     expect(find.textContaining('Time +'), findsOneWidget);
@@ -431,7 +432,7 @@ void main() {
     final second = _center(tester, game.vaults[1]);
     final duringPeek = await tester.startGesture(first);
     await tester.pump(const Duration(milliseconds: 60));
-    game.update(3);
+    game.update(game.run!.level.peekSec);
     await duringPeek.up();
     expect(game.run!.phase, GamePhase.awaitingFirstPick);
 
@@ -441,7 +442,7 @@ void main() {
     game.update(.18);
     await held.up();
     expect(game.run!.phase, GamePhase.awaitingSecondPick);
-    expect(game.run!.movesRemaining, 10);
+    expect(game.run!.movesRemaining, 12);
     await tester.pump(const Duration(milliseconds: 80));
   });
 
@@ -457,7 +458,7 @@ void main() {
     );
     await tester.tapAt(_center(tester, game.vaults.first));
     expect(game.run!.board, same(board));
-    game.update(3);
+    game.update(game.run!.level.peekSec);
     await _flushUi(tester);
     expect(game.run!.phase, GamePhase.awaitingFirstPick);
     await tester.tapAt(_center(tester, game.vaults.first));
@@ -477,8 +478,8 @@ void main() {
     await _flushUi(tester);
     expect(game.vaults.first.visual, VaultVisual.matched);
     expect(find.text('1/3'), findsOneWidget);
-    expect(find.text('9'), findsOneWidget);
-    game.update(45);
+    expect(find.text('11'), findsOneWidget);
+    game.update(game.run!.level.timerSec.toDouble());
     await _flushUi(tester);
     expect(find.text('The vault is sealed'), findsOneWidget);
     expect(find.text('Time ran out'), findsOneWidget);
@@ -490,7 +491,7 @@ void main() {
     (tester) async {
       final game = await _open(tester);
       await _start(tester, game);
-      game.update(3);
+      game.update(game.run!.level.peekSec);
       game.pick(0);
       game.update(.18);
       final wrong = game.run!.board.slots
@@ -541,7 +542,7 @@ void main() {
     await _start(tester, game, assist: true);
     expect(find.text('UNRANKED — ASSIST'), findsOneWidget);
     expect(find.text('TIME'), findsNothing);
-    expect(find.text('14'), findsOneWidget);
+    expect(find.text('17'), findsOneWidget);
     game.update(4.99);
     expect(game.run!.phase, GamePhase.initialPeek);
     game.update(.01);
@@ -551,7 +552,7 @@ void main() {
     expect(find.text('Vault cleared'), findsOneWidget);
     expect(find.textContaining('Time +'), findsNothing);
     expect(find.text('Coins +100'), findsOneWidget);
-    expect(find.text('Challenge Friends'), findsOneWidget);
+    expect(find.text('Challenge Friends'), findsNothing);
     expect(game.coins, 600);
     final oldVault = game.vaults.first;
     await tester.tap(find.text('Retry'));
@@ -566,7 +567,7 @@ void main() {
     expect(find.text('Level 2 · Match every relic pair'), findsOneWidget);
     await _start(tester, game);
     expect(game.run!.level.levelId, 2);
-    expect(game.vaults, hasLength(8));
+    expect(game.vaults, hasLength(6));
     await tester.pumpWidget(const SizedBox());
     await _flushUi(tester);
     expect(game.onChanged, isNull);
@@ -599,7 +600,7 @@ void main() {
           assist: false,
           seed: 41,
         );
-        game.update(3);
+        game.update(game.run!.level.peekSec);
         _clear(game);
         expect(game.run!.board.isCleared, isTrue);
         expect(game.result!.stars, 3);

@@ -14,8 +14,12 @@ abstract final class ScoreCalculator {
     required int movesRemaining,
     required int startingMoves,
     required int maxCombo,
+    int requiredCombo = 3,
   }) {
-    if (movesRemaining * 100 >= startingMoves * 35 && maxCombo >= 3) return 3;
+    if (movesRemaining * 100 >= startingMoves * 35 &&
+        maxCombo >= requiredCombo) {
+      return 3;
+    }
     if (movesRemaining * 100 >= startingMoves * 20) return 2;
     return 1;
   }
