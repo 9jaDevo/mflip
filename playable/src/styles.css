@@ -1,0 +1,57 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+[hidden]{display:none!important}
+body{margin:0;background:#1c101d;color:#ffe7ac;font:700 clamp(14px,2.3vmin,19px) Arial,sans-serif;text-align:center;overflow:hidden;touch-action:none}
+body:before{content:"";position:absolute;inset:0;background:linear-gradient(#1b0d22aa,#140b1c33 38%,#150b20a8),url("/*art*/") center 48%/cover}
+#loading,main{position:absolute;inset:0;display:grid;place-items:center}
+main{padding:max(9vh,env(safe-area-inset-top)) 4vw max(9vh,env(safe-area-inset-bottom));grid-template-rows:auto minmax(0,1fr) auto;gap:1vh}
+#intro{text-shadow:0 2px 5px #130711;width:min(92vw,440px)}
+.logo{font:bold clamp(38px,min(16vw,8vh),82px)/1 Georgia,serif;letter-spacing:-.055em;color:#ffdf85;text-shadow:0 2px #b96a1b,0 4px #6b280a,0 6px 9px #190616}
+@supports (background-clip:text){
+.logo{background:linear-gradient(#fff9df 15%,#ffd96a 45%,#f3a134 56%,#ffe99a 90%);background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(0 2px #9e4812) drop-shadow(0 3px 3px #1c0811)}
+}
+.ribbon{letter-spacing:.29em;font-size:clamp(10px,1.8vmin,14px);margin:6px 0 1.5vh;color:#fff1bc}
+.ribbon:before,.ribbon:after{content:"";display:inline-block;vertical-align:middle;width:12%;height:1px;background:#fbd684;margin:0 9px}
+#stats,#controls{display:flex;align-items:center;justify-content:center;gap:12px}
+#stats{margin:auto;width:max-content;color:#ffdf8c;background:#201225e8;border:1px solid #d79c51;border-radius:24px;padding:.38em 1em;font-variant-numeric:tabular-nums}
+#clock{border-right:1px solid #94664c;padding-right:12px;color:#91ffe4}
+#hint{margin-top:1vh;line-height:1.25;font-size:clamp(16px,min(5.1vw,3vh),23px);color:white}
+#stage{position:relative;width:100%;height:100%;display:grid;place-items:center;min-height:0}
+#board{position:absolute;width:100%;height:100%}
+button{cursor:pointer;color:#112c31;font:800 16px Arial,sans-serif;background:linear-gradient(#b6ffdc,#50e1c2 60%,#32cbb2);border:1px solid #ccffed;border-radius:26px;min-height:44px;padding:0 20px;box-shadow:0 4px #10675e,0 7px 10px #12081980;touch-action:manipulation}
+button:active{transform:translateY(2px)}
+#controls{min-height:46px;text-shadow:0 2px 4px #170816}
+#sound{display:grid;place-items:center;width:44px;height:44px;background:#1b1123df;color:#ffe4a3;padding:0;border-color:#d49a5b;box-shadow:none}
+#start{z-index:1}
+#end{position:absolute;inset:0;display:grid;place-items:center;background:#130a1ac4;padding:9vh 5vw}
+#card{background:linear-gradient(145deg,#4a2630,#221426 55%,#0e383a);border:2px solid #f4c465;box-shadow:inset 0 0 0 4px #271223,inset 0 0 0 5px #996136,0 12px 25px #170b20;border-radius:26px;padding:clamp(14px,4vmin,32px);max-width:420px}
+#guardian{width:min(40vw,24vh,172px)}
+#outcome{color:#83ffe0;letter-spacing:2px;text-transform:uppercase;font-size:.92em}
+#summary{margin-top:6px;color:#ffe7b1}
+h1{font:bold clamp(22px,6vmin,34px)/1.12 Georgia,serif;margin:2.5vh auto;color:#ffdf8d;text-wrap:balance}
+#install{min-width:76%;font-size:19px;min-height:50px}
+@media(prefers-reduced-motion:no-preference){
+#install{animation:invite 1.65s ease-in-out 2}
+@keyframes invite{50%{transform:scale(1.035)}}
+}
+#replay{display:block;margin:8px auto 0;background:none;border:none;box-shadow:none;color:white}
+#message{position:absolute;top:10%;left:50%;transform:translateX(-50%);background:#171220;color:white;padding:10px 16px;border-radius:15px;width:max-content;max-width:94%;pointer-events:none}
+@media (orientation:landscape){
+main{grid-template-columns:36% 64%;grid-template-rows:minmax(0,1fr) auto;gap:2vh 0;padding:10vh 5vw}
+#intro{width:100%;align-self:end}
+#controls{align-self:start;min-height:18vh;gap:6px}
+#stage{grid-column:2;grid-row:1/3}
+.logo{font-size:clamp(36px,12vh,84px)}
+.ribbon{letter-spacing:.18em;margin-bottom:3vh}
+.ribbon:before,.ribbon:after{width:6%;margin:0 4px}
+#hint{margin-top:3vh;font-size:clamp(15px,3.5vh,24px)}
+#offer{padding:0 12px;font-size:14px}
+#card{display:flex;max-width:660px;align-items:center;gap:10px}
+#guardian{width:min(25vw,180px)}
+}
+@media(max-height:500px){
+#card{padding:12px 17px}
+#install{min-height:44px}
+h1{font-size:clamp(18px,5vh,24px);margin:1.6vh auto}
+#replay{margin-top:4px}
+}
+@media(max-height:330px){.ribbon{display:none}#stats{margin-top:5px}#goal{font-size:12px}#hint{font-size:14px}#controls{min-height:44px}}

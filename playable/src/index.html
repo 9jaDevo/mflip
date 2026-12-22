@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!--head-->
+<title>mFlip | Sunlit Crypt</title>
+<style>/*style*/</style>
+</head>
+<body>
+<div id="loading">Opening the crypt…</div>
+<main hidden>
+  <section id="intro">
+    <div class="logo">mFlip</div>
+    <div class="ribbon">SUNLIT CRYPT</div>
+    <div id="stats"><span id="clock">30s</span><span id="pairs">0 / 6 pairs</span></div>
+    <div id="hint" aria-live="polite"></div>
+  </section>
+  <div id="stage">
+    <canvas id="board" aria-label="Match six pairs of relics"></canvas>
+    <button hidden id="start">Tap to play</button>
+  </div>
+  <div id="controls">
+    <button id="sound" aria-label="Mute sound"></button>
+    <button hidden id="offer">Install mFlip</button>
+    <span id="goal">Find all six pairs</span>
+  </div>
+  <section id="end" hidden>
+    <div id="card">
+      <canvas id="guardian" width="320" height="260" aria-hidden="true"></canvas>
+      <div>
+        <div id="outcome"></div>
+        <div id="summary"></div>
+        <h1>Defeat the Runic Sentinel — Download mFlip!</h1>
+        <button id="install">Install mFlip</button>
+        <button id="replay">Play again</button>
+      </div>
+    </div>
+  </section>
+  <div role="status" id="message" hidden></div>
+</main>
+<!--sdk-->
+<script>/*code*/</script>
+</body>
+</html>
