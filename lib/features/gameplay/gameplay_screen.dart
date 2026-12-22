@@ -25,6 +25,7 @@ import '../../services/notifications/native_reminders.dart';
 import '../../services/platform_games/platform_games.dart';
 import '../../services/telemetry.dart';
 import '../challenge/share_challenge.dart';
+import '../invite/invite_screen.dart';
 import '../profile/achievement_tracker.dart';
 import '../profile/achievements.dart';
 import '../profile/achievements_screen.dart';
@@ -243,6 +244,24 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   final _notices = <Achievement>[];
 
+  void _invite() {
+    final client = _challengeClient;
+    final uid = widget.saves?.identity?.uid;
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InviteScreen(
+          load: client == null || uid == null
+              ? null
+              : () => client.invites(uid),
+          submit: client == null || uid == null
+              ? null
+              : (code) => client.submitInvite(uid, code),
+        ),
+      ),
+    );
+  }
+
   Future<void> _profile() async {
     final save = widget.saves;
     if (save == null) return;
@@ -250,6 +269,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       context,
       MaterialPageRoute(
         builder: (_) => PlayerProfile(
+          onInvite: _invite,
           save: save,
           account: () => _gamingStatus,
           manage: _platformSettings,
@@ -1065,6 +1085,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => SagaMapScreen(
+          onInvite: _invite,
           onShop: _shop,
           onProfile: widget.saves == null ? null : _profile,
           status: _retention ? _status(map: true) : null,

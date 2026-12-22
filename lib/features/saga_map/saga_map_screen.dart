@@ -15,13 +15,14 @@ class SagaMapScreen extends StatefulWidget {
     required this.progress,
     required this.levels,
     this.onClaim,
+    this.onInvite,
     this.onShop,
     this.onProfile,
     this.onChestAward,
     this.status,
   });
   final Widget? status;
-  final VoidCallback? onShop, onProfile;
+  final VoidCallback? onShop, onProfile, onInvite;
   final ValueChanged<int>? onChestAward;
   final SessionProgress progress;
   final List<LevelConfig> levels;
@@ -170,6 +171,15 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                     ),
                   ],
                 ),
+                if (widget.onInvite != null)
+                  TextButton.icon(
+                    onPressed: widget.onInvite,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xff83f2d3),
+                    ),
+                    icon: const Icon(Icons.card_giftcard),
+                    label: const Text('Invite & Earn'),
+                  ),
                 if (widget.status != null) widget.status!,
                 Expanded(
                   child: Scrollbar(

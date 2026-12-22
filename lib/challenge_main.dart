@@ -13,7 +13,9 @@ void main() {
         .querySelector('meta[name="mflip-challenge"]')
         ?.getAttribute('content');
     if (data != null &&
-        RegExp(r'^/c/[A-Za-z0-9_-]{32}$').hasMatch(Uri.base.path)) {
+        RegExp(
+          r'^/(?:c/[A-Za-z0-9_-]{32}|r/(?:[A-Za-z0-9_-]{32}|[A-HJ-NP-Za-hj-np-z2-9]{6})/play)$',
+        ).hasMatch(Uri.base.path)) {
       challenge = WebChallenge.fromJson(
         jsonDecode(data) as Map<String, dynamic>,
       );

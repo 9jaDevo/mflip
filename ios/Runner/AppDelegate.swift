@@ -26,6 +26,20 @@ import UserNotifications
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
     if let controller = window?.rootViewController as? FlutterViewController {
+      FlutterMethodChannel(name: "mflip/invite", binaryMessenger: controller.binaryMessenger)
+        .setMethodCallHandler { [weak controller] call, result in
+          guard call.method == "share", let text = call.arguments as? String,
+                let host = controller, host.presentedViewController == nil else {
+            result(false)
+            return
+          }
+          let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+          sheet.popoverPresentationController?.sourceView = host.view
+          sheet.popoverPresentationController?.sourceRect = CGRect(
+            x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+          host.present(sheet, animated: true)
+          result(true)
+        }
       pendingEvent = (launchOptions?[.url] as? URL)?.absoluteString
       eventChannel = FlutterMethodChannel(name: "mflip/events", binaryMessenger: controller.binaryMessenger)
       eventChannel?.setMethodCallHandler { [weak self] call, result in

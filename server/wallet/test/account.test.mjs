@@ -27,7 +27,7 @@ if (process.env.MFLIP_REFERRAL_EMULATOR === '1') {
     const closedWallet = new Ledger(ledgerStore(db, uid));
     const wallet = new Ledger(store);
     await wallet.purchase({
-      uid, id:'synthetic-delivery', key:'SANDBOX:TEST_STORE:'+uid,
+      uid, id:'synthetic-delivery:'+uid, key:'SANDBOX:TEST_STORE:'+uid,
       product:'mflip_coins_small', action:'grant', at:now, from:now,
     });
     const walletBefore = await wallet.wallet(uid);

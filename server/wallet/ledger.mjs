@@ -1,3 +1,4 @@
+import { eligible, installKeys, quota } from './referrals.mjs';
 import { randomInt, randomUUID } from 'node:crypto';
 
 export const products = Object.freeze({
@@ -94,18 +95,24 @@ export class Ledger {
       }
       const install = await tx.get('verifiedInstall:' + uid);
       const clear = await tx.get('verifiedFirstClear:' + uid);
-      requireCondition(invite.expires > now && install?.token === token &&
-        install.uid === uid && install.firstInstall === true &&
-        install.device && install.identity && install.identity !== install.inviterIdentity &&
-        install.inviterIdentity && install.inviterUid === invite.uid &&
-        install.device !== install.inviterDevice && install.inviterDevice &&
+      requireCondition(eligible(install,uid,invite,token,now) &&
+        Number.isSafeInteger(clear?.at) &&
         clear?.uid === uid && clear.level === 1 && clear.verified === true &&
         clear.installId && clear.installId === install.id &&
         invite.created <= install.at && install.at <= clear.at && clear.at <= now,
         403, 'verified install and first clear required');
-      const keys = ['refDevice:' + install.device, 'refIdentity:' + install.identity,
-        'refInstall:' + install.id];
-      for (const key of keys) requireCondition(!(await tx.get(key)), 409, 'referral used');
+      const keys = installKeys(install);
+      for (const key of keys) {
+        const used = await tx.get(key);
+        requireCondition(!used || used.reserved === uid && used.token === token, 409, 'referral used');
+      }
+      await quota(tx, invite.uid, 'REWARDS', now, 20);
+      const statsKey = 'refStats:' + invite.uid;
+      const stats = await tx.get(statsKey) ?? {};
+      tx.set(statsKey, {
+        pending:(stats.pending ?? []).filter(item => item.uid !== uid && item.expires > now),
+        verified:(stats.verified ?? 0)+1, coins:(stats.coins ?? 0)+250, flashes:(stats.flashes ?? 0)+1,
+      });
       const receipt = { uid, token, inviter:invite.uid, at:now };
       for (const id of [uid, invite.uid]) {
         const wallet = await tx.get(walletKey(id)) ?? fresh();

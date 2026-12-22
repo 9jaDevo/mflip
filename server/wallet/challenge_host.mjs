@@ -2,7 +2,29 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { loadChallenge, socialPage } from './challenge.mjs';
+import { publicInvite } from './referrals.mjs';
+import { landing, practicePage, loadChallenge, socialPage } from './challenge.mjs';
+
+// Per-process QA guard. Count misses and hits before doing any Firestore reads.
+// Trust only the socket peer. No forwarded headers, persistent IP logs or cookies.
+export function lookupLimiter(perPeer = 60, total = 1200) {
+  let minute, count;
+  const peers = new Map();
+  return (peer, now = Date.now()) => {
+    const bucket = Math.floor(now / 60000);
+    if (minute !== bucket) {
+      peers.clear();
+      minute = bucket;
+      count = 0;
+    }
+    const hits = peers.get(peer) ?? 0;
+    if (hits >= perPeer || count >= total) return false;
+    peers.set(peer, hits + 1);
+    count++;
+    return true;
+  };
+}
+const allowLookup = lookupLimiter();
 
 const compress = promisify(gzip);
 const root = new URL('../../build/web/', import.meta.url);
@@ -12,12 +34,32 @@ const cache = new Map();
 export async function serveChallenge(req,res,store) {
   const path = req.url.split('?')[0];
   if (req.method !== 'GET') return false;
-  if (path.startsWith('/c/')) {
+  const direct = path.startsWith('/r/');
+  if (direct || path.startsWith('/c/')) {
     res.setHeader('Content-Type','text/html; charset=utf-8');
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('X-Frame-Options','DENY');
     try {
+      if (direct) {
+        if (!allowLookup(req.socket.remoteAddress)) {
+          res.writeHead(429, {'Retry-After':'60'});
+          res.end('Please try again later.');
+          return true;
+        }
+        const match = /^\/r\/([a-zA-Z0-9]{6}|[\w-]{32})(\/play)?$/.exec(path);
+        const code = match && await publicInvite(store, match[1]);
+        res.setHeader('X-Robots-Tag','noindex, nofollow');
+        if (!code) {
+          res.statusCode = 404;
+          res.end('<title>mFlip</title>Invite expired or unavailable. Ask for a new link.');
+        } else {
+          const ref = match[1].length === 6 ? code : match[1];
+          res.end(match[2] ? practicePage(await readFile(new URL('index.html',root),'utf8'),ref)
+            : landing(ref,code,req.headers['user-agent']));
+        }
+        return true;
+      }
       const id = path.slice(3);
       const payload = await loadChallenge(store,id);
       if (payload) {

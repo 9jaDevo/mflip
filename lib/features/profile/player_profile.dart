@@ -25,12 +25,14 @@ String accountLabel(SaveSession save, PlatformGamingStatus status) {
 class PlayerProfile extends StatefulWidget {
   const PlayerProfile({
     super.key,
+    this.onInvite,
     required this.save,
     required this.snapshot,
     required this.account,
     required this.manage,
     required this.refresh,
   });
+  final VoidCallback? onInvite;
   final SaveSession save;
   final ProfileSnapshot? Function() snapshot;
   final PlatformGamingStatus Function() account;
@@ -219,6 +221,13 @@ class _PlayerProfileState extends State<PlayerProfile> {
                       gallery,
                     ],
                     const SizedBox(height: 14),
+                    if (widget.onInvite != null)
+                      ListTile(
+                        onTap: widget.onInvite,
+                        leading: const Icon(Icons.card_giftcard, color: jade),
+                        title: const Text('Invite & Earn'),
+                        trailing: const Icon(Icons.chevron_right, color: jade),
+                      ),
                     ListTile(
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),

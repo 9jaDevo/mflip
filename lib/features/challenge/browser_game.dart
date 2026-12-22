@@ -75,7 +75,7 @@ class _BrowserGameState extends State<BrowserGame> {
       ),
       _ => ('', 'Native app', ''),
     };
-    final link = installLink(device, url, c.token);
+    final link = installLink(device, url, c.token, practice: c.practice);
     final text = Text(
       link == null ? '$label · Coming soon' : 'Get mFlip on $label',
       textAlign: TextAlign.center,
@@ -160,7 +160,7 @@ class _BrowserGameState extends State<BrowserGame> {
                     painter: _Vault(art),
                   ),
                   Text(
-                    '${c.name} challenges you',
+                    c.practice ? 'Vault practice' : '${c.name} challenges you',
                     textAlign: TextAlign.center,
                     style: _heading,
                   ),
@@ -170,14 +170,17 @@ class _BrowserGameState extends State<BrowserGame> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    '${c.points} match points',
-                    style: _heading.copyWith(color: _mint, fontSize: 24),
-                  ),
-                  const Text(
-                    'Unverified campaign target',
-                    style: TextStyle(color: Colors.white70),
-                  ),
+                  if (!c.practice) ...[
+                    Text(
+                      '${c.points} match points',
+                      style: _heading.copyWith(color: _mint, fontSize: 24),
+                    ),
+                    const Text(
+                      'Unverified campaign target',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  ] else
+                    const Text('Practice only · No referral credit'),
                   const SizedBox(height: 16),
                   const Text(
                     'Memorize the vaults. Find all pairs in 60 seconds before your moves run out.',
@@ -199,15 +202,16 @@ class _BrowserGameState extends State<BrowserGame> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      score(c.name, c.points, _gold),
+                      if (!c.practice) score(c.name, c.points, _gold),
                       score('You', result.pairPoints, _mint),
                     ],
                   ),
-                  const Text(
-                    'Match points only • Unverified reference',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white70),
-                  ),
+                  if (!c.practice)
+                    const Text(
+                      'Match points only • Unverified reference',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70),
+                    ),
                   const SizedBox(height: 10),
                   Text(
                     won
@@ -267,7 +271,9 @@ class _BrowserGameState extends State<BrowserGame> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${c.name} · ${c.points} target',
+                                c.practice
+                                    ? 'Vault practice'
+                                    : '${c.name} · ${c.points} target',
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: _gold,

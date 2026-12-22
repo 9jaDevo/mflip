@@ -54,9 +54,12 @@ async function clearLedgerPersonalData(db, uid) {
     if (page.empty) break;
     for (const entry of page.docs) {
       const data = entry.data();
-      if (typeof data.created === 'number' && typeof data.expires === 'number') {
+      if (typeof data.created === 'number' && (typeof data.expires === 'number' || data.alias)) {
         // Keep the invite as a disabled fraud record. It also enables retries.
         await entry.ref.update({ disabled: true });
+        // Keep a non-identifying reservation so a stale URL never points to a new owner.
+        if (data.alias) await ledgerDoc(db, 'inviteCode:' + data.alias).set({ retired:true });
+        if (data.code) await ledgerDoc(db, 'inviteCode:' + data.code).delete();
       } else if (data.placement && data.device && data.issued) {
         await entry.ref.delete();
       }
@@ -74,6 +77,11 @@ async function clearLedgerPersonalData(db, uid) {
       if (row.payload?.token && row.payload?.config) {
         const invite = await ledgerDoc(db, 'invite:' + row.payload.token).get();
         if (invite.get('uid') === uid) await entry.ref.delete();
+      } else if (Array.isArray(row.pending) && row.pending.some(item => item.uid === uid)) {
+        await db.runTransaction(async tx => {
+          const pending = (await tx.get(entry.ref)).get('pending');
+          if (pending) tx.update(entry.ref, { pending:pending.filter(item => item.uid !== uid) });
+        });
       } else if (row.players?.some?.(player => player.uid === uid) ||
                  row.uids?.includes?.(uid)) {
         // Do not overwrite concurrent changes from other players.
@@ -90,7 +98,8 @@ async function clearLedgerPersonalData(db, uid) {
     }
     cursor = page.docs.at(-1);
   }
-  await Promise.all(['best:', 'friends:', 'seasonalTitles:', 'loginCursor:'].map(
+  await Promise.all(['best:', 'friends:', 'seasonalTitles:', 'loginCursor:', 'directInvite:', 'inviteHint:', 'refStats:',
+    'verifiedInstall:', 'verifiedFirstClear:'].map(
     prefix => ledgerDoc(db, prefix + uid).delete(),
   ));
 }

@@ -31,6 +31,24 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         PlatformGames(this).register(flutterEngine.dartExecutor.binaryMessenger)
         if (intent.action == Intent.ACTION_VIEW) eventLink = intent.dataString
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mflip/invite")
+            .setMethodCallHandler { call, result ->
+                val text = call.arguments as? String
+                if (call.method != "share" || text == null) {
+                    result.notImplemented()
+                } else {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    try {
+                        startActivity(Intent.createChooser(send, "Invite friends"))
+                        result.success(true)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
+            }
         eventChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mflip/events")
         eventChannel?.setMethodCallHandler { call, result ->
             if (call.method == "take") {

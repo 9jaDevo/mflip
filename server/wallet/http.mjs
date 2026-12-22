@@ -12,6 +12,8 @@ import { admobEvent, revenueCatEvent } from './providers.mjs';
 import { createChallenge } from './challenge.mjs';
 import { serveChallenge } from './challenge_host.mjs';
 
+import { dashboard, submitCode } from './referrals.mjs';
+
 const env = process.env;
 const project = env.GCLOUD_PROJECT ?? 'demo-mflip-phase5b';
 const local = !!env.FIRESTORE_EMULATOR_HOST && !!env.FIREBASE_AUTH_EMULATOR_HOST && project.startsWith('demo-');
@@ -102,6 +104,16 @@ const server = createServer(async (req, res) => {
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
+    if (path === '/invites' || path === '/invite-code') {
+      if (!local || env.MFLIP_ENABLE_REFERRAL_QA !== 'true') throw new SettlementError(404, 'route unavailable');
+      if (Object.keys(data).length === 0 && path === '/invites') {
+        return reply(res, 200, await dashboard(ownerStore, uid));
+      }
+      if (Object.keys(data).length === 1 && path === '/invite-code' && typeof data.code === 'string') {
+        return reply(res, 200, await submitCode(ownerStore, uid, data.code));
+      }
+      throw new SettlementError(400, 'invalid request');
+    }
     if (path === '/challenges') return reply(res, 201, await createChallenge(ownerStore, uid, data));
     if (path === '/campaign-sync') return reply(res, 200, await syncCampaign(db, uid, data, assertActive));
     if (['/retention-status', '/daily-start', '/daily-submit', '/leaderboard'].includes(path)) {

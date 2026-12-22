@@ -78,6 +78,8 @@ enum TelemetryEvent {
   }
 }
 
+enum ReferralAction { screen, created, native, whatsapp, x, copy }
+
 typedef TelemetrySink = Future<void> Function(String, Map<String, Object>);
 
 final class Telemetry {
@@ -98,9 +100,28 @@ final class Telemetry {
     unawaited(_send(event, Map.unmodifiable(params)));
   }
 
-  Future<void> _send(TelemetryEvent event, Map<String, Object> params) async {
+  // Closed, additive schema. No free text, account identifiers or URLs.
+  void referral(ReferralAction action) {
+    if (!consent) return;
+    final event = switch (action) {
+      ReferralAction.screen => 'referral_screen_opened',
+      ReferralAction.created => 'referral_link_created',
+      _ => 'referral_share_initiated',
+    };
+    unawaited(
+      _deliver(event, {
+        'schema_version': 1,
+        if (event == 'referral_share_initiated') 'channel': action.name,
+      }),
+    );
+  }
+
+  Future<void> _send(TelemetryEvent event, Map<String, Object> params) =>
+      _deliver(event.name, params);
+
+  Future<void> _deliver(String name, Map<String, Object> params) async {
     try {
-      await _sink(event.name, params);
+      await _sink(name, params);
     } on Object {
       // Telemetry is optional. Do not queue or retry gameplay events.
     }

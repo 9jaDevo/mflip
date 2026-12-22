@@ -1,8 +1,13 @@
 import '../../engine/models/level_config.dart';
 
+bool _validReference(String token, bool practice) =>
+    RegExp(r'^[a-zA-Z0-9_-]{32}$').hasMatch(token) ||
+    (practice && RegExp(r'^[A-HJ-NP-Z2-9]{6}$').hasMatch(token));
+
 final class WebChallenge {
   WebChallenge.fromJson(Map<String, dynamic> json)
-    : name = json['name'] as String,
+    : practice = json['practice'] == true,
+      name = json['name'] as String,
       seed = json['seed'] as int,
       points = json['points'] as int,
       token = json['token'] as String,
@@ -15,23 +20,29 @@ final class WebChallenge {
         points > 4200 ||
         name.trim().isEmpty ||
         name.runes.length > 32 ||
-        !RegExp(r'^[a-zA-Z0-9_-]{32}$').hasMatch(token)) {
+        !_validReference(token, practice)) {
       throw const FormatException('Invalid challenge');
     }
   }
+  final bool practice;
   final LevelConfig level;
   final String name, token;
   final int seed, points;
 }
 
-Uri? installLink(String platform, String destination, String token) {
+Uri? installLink(
+  String platform,
+  String destination,
+  String token, {
+  bool practice = false,
+}) {
   final uri = Uri.tryParse(destination);
   if (uri == null ||
       uri.scheme != 'https' ||
       uri.userInfo.isNotEmpty ||
       uri.hasFragment ||
       uri.hasPort ||
-      !RegExp(r'^[a-zA-Z0-9_-]{32}$').hasMatch(token)) {
+      !_validReference(token, practice)) {
     return null;
   }
   final valid = switch (platform) {
@@ -48,7 +59,7 @@ Uri? installLink(String platform, String destination, String token) {
   if (!valid) return null;
   final campaign = {
     'utm_source': 'mflip',
-    'utm_medium': 'challenge',
+    'utm_medium': practice ? 'invite' : 'challenge',
     'utm_campaign': 'friends',
     'ref': token,
   };

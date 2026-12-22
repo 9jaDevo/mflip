@@ -166,6 +166,12 @@ final class FirebaseWalletClient
     return 'https://play.mflipgame.com/c/$id';
   }
 
+  Future<Json> invites(String uid) => _request(uid, '/invites', {});
+  Future<void> submitInvite(String uid, String code) async {
+    final result = await _request(uid, '/invite-code', {'code': code});
+    if (result['recorded'] != true) throw const FormatException();
+  }
+
   FirebaseWalletClient(this.endpoint);
   final Uri endpoint;
   static Uri? qaEndpoint(String config) {
