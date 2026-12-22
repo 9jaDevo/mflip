@@ -12,6 +12,9 @@ import { admobEvent, revenueCatEvent } from './providers.mjs';
 import { createChallenge } from './challenge.mjs';
 import { serveChallenge } from './challenge_host.mjs';
 
+import { Sponsors, catalog, flutterwaveSandbox, sponsorAdmin } from './sponsors.mjs';
+import { Events, compiledReplay } from './events.mjs';
+import { serveSponsorPortal } from './sponsor_portal.mjs';
 import { dashboard, submitCode } from './referrals.mjs';
 
 const env = process.env;
@@ -23,6 +26,15 @@ if (!local && !hostedQa) throw new Error('Use local Firebase emulators or an exp
 initializeApp({ projectId: project });
 const db = getFirestore();
 const store = ledgerStore(db);
+const sponsorsEnabled = local && env.MFLIP_ENABLE_SPONSOR_QA === 'true';
+const sponsorPayment = sponsorsEnabled ? flutterwaveSandbox({
+  secret: env.MFLIP_FLW_TEST_SECRET, webhook:env.MFLIP_FLW_WEBHOOK_HASH, redirect:env.MFLIP_FLW_QA_RETURN,
+}) : null;
+const sponsors = new Sponsors(db,{ enabled:sponsorsEnabled, payment:sponsorPayment,
+  capacity:Number(env.MFLIP_SPONSOR_QA_CAPACITY ?? 1) });
+const events = new Events(db,{
+  replay:sponsorsEnabled && env.MFLIP_QA_BOSS_VERIFIER ? compiledReplay(env.MFLIP_QA_BOSS_VERIFIER) : null,
+  coinRewards:local && env.MFLIP_ENABLE_CONTEST_PRIZE_QA === 'true'});
 const deletions = local && env.MFLIP_ENABLE_DELETION_QA === 'true';
 const units = new Map((env.MFLIP_QA_SSV_UNITS ?? '').split(',').filter(
   (unit) => /^ca-app-pub-\d{16}\/\d{10}$/.test(unit),
@@ -89,6 +101,40 @@ const server = createServer(async (req, res) => {
       }
       return reply(res, 200, { ignored: true });
     }
+    if (path.startsWith('/sponsor-portal/') && sponsorsEnabled && serveSponsorPortal(req,res,path)) return;
+    if (path === '/providers/flutterwave' && req.method === 'POST' && sponsorsEnabled && sponsorPayment) {
+      const notice = sponsorPayment.webhook(req.headers,parse(await body(req)));
+      if (notice) await sponsors.verify(notice.id,notice.transaction);
+      return reply(res,200,{received:true});
+    }
+    if (path === '/sponsors/session' && req.method === 'POST' && sponsorsEnabled &&
+        env.FIREBASE_AUTH_EMULATOR_HOST === '127.0.0.1:9099') {
+      const { email, password } = parse(await body(req));
+      if (typeof email !== 'string' || typeof password !== 'string' ||
+          email.length > 160 || password.length > 256 || !email.endsWith('.invalid')) {
+        throw new SettlementError(400, 'Use a synthetic .invalid QA account');
+      }
+      const result = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo', {
+        method:'POST', redirect:'error', signal:AbortSignal.timeout(4000),
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify({email,password,returnSecureToken:true}),
+      });
+      if (!result.ok) throw new SettlementError(401,'Check your QA sign-in details');
+      const {idToken} = await result.json();
+      const identity = await getAuth().verifyIdToken(idToken,true);
+      return reply(res,200,{token:idToken,admin:identity.sponsorAdmin===true});
+    }
+    if (path === '/sponsors/catalog' && req.method==='GET' && sponsorsEnabled) {
+      return reply(res,200,{ packages:catalog(), sandboxCheckout:!!sponsorPayment });
+    }
+    if (path === '/sponsors/placements' && req.method==='GET') {
+      return reply(res,200,await sponsors.available());
+    }
+    if (path === '/sponsors/creative' && req.method==='GET' && sponsorsEnabled) {
+      return reply(res,200,await sponsors.asset(new URLSearchParams(query).get('id')));
+    }
+    if (path === '/contests' && req.method==='GET' && sponsorsEnabled) {
+      return reply(res,200,await events.current((await sponsors.available()).placements));
+    }
     if (await serveChallenge(req, res, store)) return;
     if (req.method === 'POST' && ['/account/delete', '/account/deletion-receipt'].includes(path)) {
       if (!deletions) throw new SettlementError(404, 'route unavailable');
@@ -97,13 +143,43 @@ const server = createServer(async (req, res) => {
       if (path === '/account/delete') await beginDeletion(db, await user(req), data.proof);
       return reply(res, 200, await finishDeletion(db, getAuth(), data.proof));
     }
-    const { uid } = await user(req);
+    const identity = await user(req);
+    const { uid } = identity;
     const ownerStore = ledgerStore(db, uid);
     const ledger = new Ledger(ownerStore);
     const competition = new Competition(ownerStore, ledger);
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
+    if(path.startsWith('/sponsors/') && sponsorsEnabled){
+      const action=path.slice('/sponsors/'.length);
+      if(action==='reserve')return reply(res,201,await sponsors.reserve(identity,data));
+      if(action==='status')return reply(res,200,await sponsors.status(identity,data.id));
+      if(action==='checkout')return reply(res,200,await sponsors.checkout(identity,data.id,data.email));
+      if(action==='reconcile')return reply(res,200,await sponsors.verify(data.id,data.transaction,identity));
+      if(action==='moderate')return reply(res,200,await sponsors.moderate(identity,data.id,data.decision));
+      if(action==='admin-list')return reply(res,200,await sponsors.adminOrders(identity,data.state,data.after));
+      if(action==='admin-asset')return reply(res,200,await sponsors.asset(data.id,identity));
+      if(action==='switch')return reply(res,200,await sponsors.setEnabled(identity,data.enabled));
+      if(action==='metric')return reply(res,200,await sponsors.metric(identity,data));
+      if(action==='report')return reply(res,200,await sponsors.report(identity,data.id));
+    }
+    if(path==='/profile')return reply(res,200,await events.profile(uid));
+    if(path==='/titles/preference')return reply(res,200,await events.preference(uid,data));
+    if(path.startsWith('/contests/') && sponsorsEnabled){
+      const action=path.slice('/contests/'.length);
+      if(action==='boss-start')return reply(res,200,await events.startBoss(uid,data.id));
+      if(action==='boss-finish')return reply(res,200,await events.finishBoss(uid,data));
+      if(action==='join')return reply(res,200,await events.join(uid,data.id));
+      if(action==='submit')return reply(res,200,await events.submit(uid,data.id));
+      if(action==='scores')return reply(res,200,await events.scores(uid,data.id));
+      sponsorAdmin(identity);
+      if(action==='schedule')return reply(res,200,await events.schedule(identity,data));
+      if(action==='close')return reply(res,200,await events.close(identity,data.id));
+      if(action==='settle')return reply(res,200,await events.settle(identity,data.id));
+      if(action==='rollup')return reply(res,200,await events.rollup(identity,data.period));
+      if(action==='cleanup')return reply(res,200,await events.cleanup(identity));
+    }
     if (path === '/invites' || path === '/invite-code') {
       if (!local || env.MFLIP_ENABLE_REFERRAL_QA !== 'true') throw new SettlementError(404, 'route unavailable');
       if (Object.keys(data).length === 0 && path === '/invites') {

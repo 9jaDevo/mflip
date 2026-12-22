@@ -60,6 +60,8 @@ async function clearLedgerPersonalData(db, uid) {
         // Keep a non-identifying reservation so a stale URL never points to a new owner.
         if (data.alias) await ledgerDoc(db, 'inviteCode:' + data.alias).set({ retired:true });
         if (data.code) await ledgerDoc(db, 'inviteCode:' + data.code).delete();
+      } else if (data.mode==='daily' && data.rules===1 && data.verifiedAt) {
+        await entry.ref.delete();
       } else if (data.placement && data.device && data.issued) {
         await entry.ref.delete();
       }
@@ -104,6 +106,46 @@ async function clearLedgerPersonalData(db, uid) {
   ));
 }
 
+async function clearCompetitionAndSponsorData(db,uid){
+  // The tombstone is already committed, so owner-scoped writes are blocked.
+  for(const group of ['scores','entries']){
+    for(;;){
+      const page=await db.collectionGroup(group).where('uid','==',uid).limit(100).get();
+      if(page.empty)break;
+      const batch=db.batch();
+      for(const doc of page.docs)batch.delete(doc.ref);
+      await batch.commit();
+    }
+  }
+  for(;;){
+    const page=await db.collection('sponsorOrders').where('uid','==',uid).limit(100).get();
+    if(page.empty)break;
+    for(const doc of page.docs){
+      await db.runTransaction(async tx=>{
+      const order=(await tx.get(doc.ref)).data();
+      if(order?.uid!==uid)return;
+      const dates=Array.isArray(order.dates)?order.dates.slice(0,7):[];
+      const slots=dates.length?await tx.getAll(...dates.map(date=>
+        db.collection('sponsorInventory').doc(order.slot+':'+date))):[];
+      // Preserve the transaction reference, paid amount and refund obligation.
+      tx.set(doc.ref,{id:doc.id,slot:order.slot,state:'cancelled',payment:order.payment,
+        refund:order.payment==='verified' && order.refund!=='recorded'?'required':order.refund,
+        audit:[],duplicateRefunds:order.duplicateRefunds??0,
+        amount:order.amount,currency:order.currency,start:order.start,end:order.end,dates:order.dates});
+      tx.delete(db.collection('sponsorCreatives').doc(doc.id));
+      for(const record of slots)if(record.exists){
+        tx.update(record.ref,{reservations:record.data().reservations.filter(row=>row.id!==doc.id)});
+      }
+      });
+    }
+  }
+  await Promise.all([
+    db.collection('playerPreferences').doc(uid).delete(),
+    db.collection('sponsorBookingGuards').doc(uid).delete(),
+    db.recursiveDelete(db.collection('sponsorMetricOwners').doc(uid)),
+  ]);
+}
+
 export async function finishDeletion(db, auth, proof) {
   const ref = receipt(db, proof);
   const job = (await ref.get()).data();
@@ -111,6 +153,7 @@ export async function finishDeletion(db, auth, proof) {
   if (job.state === 'complete') return { deleted: true };
   const uid = job.uid;
   await clearLedgerPersonalData(db, uid);
+  await clearCompetitionAndSponsorData(db,uid);
   await db.recursiveDelete(db.collection('phase5Progress').doc(uid));
   try { await auth.deleteUser(uid); }
   catch (error) { if (error.code !== 'auth/user-not-found') throw error; }

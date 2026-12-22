@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,10 +43,10 @@ class _AccountPreferencesState extends State<AccountPreferences> {
               : fallback,
         );
       }
-    } on FirebaseAuthException catch (error) {
+    } on Object catch (error) {
       if (mounted) {
         setState(
-          () => _status = switch (error.code) {
+          () => _status = switch (AccountLifecycle.failureCode(error)) {
             'credential-already-in-use' ||
             'account-exists-with-different-credential' =>
               'This sign-in belongs to another account. Your account is unchanged.',
@@ -57,8 +56,6 @@ class _AccountPreferencesState extends State<AccountPreferences> {
           },
         );
       }
-    } on Object {
-      if (mounted) setState(() => _status = fallback);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

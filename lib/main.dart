@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'data/cloud/firebase_sync.dart';
 import 'data/local/save_session.dart';
+import 'data/repositories/http_services.dart';
+import 'features/sponsors/sponsor_experience.dart';
 import 'services/device_platform.dart';
 import 'services/monetization/admob_service.dart';
 import 'services/monetization/monetization_session.dart';
@@ -43,10 +45,27 @@ Future<void> _startSession(DevicePlatform device) async {
           : null,
     );
   }
+  final origin = HttpServices.configuredOrigin(endpoint, emulator: true);
+  final services =
+      !kReleaseMode &&
+          const bool.fromEnvironment('MFLIP_SPONSOR_QA') &&
+          origin != null &&
+          ['127.0.0.1', 'localhost'].contains(origin.host)
+      ? HttpServices(origin, () => currentPlayerToken(saves.identity?.uid))
+      : null;
   runApp(
     ProviderScope(
       key: ObjectKey(saves),
       child: MFlipApp(
+        sponsors: services == null
+            ? null
+            : SponsorExperience(
+                services,
+                contests: services,
+                profiles: services,
+                telemetry: MobileTelemetry.events,
+                close: services.close,
+              ),
         saves: saves,
         monetization: monetization,
         device: device,

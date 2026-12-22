@@ -1,6 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Authoritative Phase 12 collections and every nested scoreboard/receipt
+    // use authenticated HTTP only. No broad allow rule may be added here.
+    match /{collection}/{record=**} {
+      allow read, write: if false;
+    }
     match /phase6Ledger/{entry} {
       allow read, write: if false;
     }

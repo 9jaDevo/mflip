@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../../data/repositories/contracts.dart' show SponsorSlot;
 import '../../engine/retention/retention_rules.dart';
 import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
 import '../profile/seasonal_title_badge.dart';
 import '../shop/shop_art.dart';
+import '../sponsors/sponsor_banner.dart';
+import '../sponsors/sponsor_experience.dart';
 
 const spinPrizes = [50, 75, 100, 150, -1, 250];
 const spinWeights = [30, 25, 20, 12, 8, 5];
@@ -19,11 +24,15 @@ String prizeName(int prize) => prize == -1 ? '1 Flash Peek' : '$prize coins';
 class DailyVaultScreen extends StatefulWidget {
   const DailyVaultScreen({
     super.key,
+    this.sponsors,
+    this.chapter = 1,
     required this.service,
     required this.assist,
   });
   final MonetizationSession? service;
   final bool assist;
+  final SponsorExperience? sponsors;
+  final int chapter;
   @override
   State<DailyVaultScreen> createState() => _DailyVaultScreenState();
 }
@@ -190,6 +199,12 @@ class _DailyVaultScreenState extends State<DailyVaultScreen> {
                     vertical: 10,
                   ),
                   children: [
+                    if (page == 2 && widget.sponsors != null)
+                      SponsorBanner(
+                        experience: widget.sponsors!,
+                        slot: SponsorSlot.tournament,
+                        chapter: widget.chapter,
+                      ),
                     if (loading)
                       const LinearProgressIndicator(color: gold)
                     else if (!online)

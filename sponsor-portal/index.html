@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mFlip · Sponsor Portal</title>
+<link rel="stylesheet" href="/sponsor-portal/portal.css">
+<script src="/sponsor-portal/portal.js" defer></script>
+</head>
+<body>
+<header class="top"><a href="/sponsor-portal/" class="brand">mFlip <small>Sponsor Studio</small></a>
+<nav><a href="#catalog">Placements</a><a href="#orders">My order</a><a href="#moderation" id="adminLink" hidden>Moderation</a></nav>
+<button id="account">Sign in</button></header>
+<dialog id="login">
+<form id="auth">
+<button type="button" id="closeLogin" aria-label="Close">×</button>
+<h2>Sponsor sign-in</h2>
+<p>Use a synthetic account from the local Firebase emulator.</p>
+<label>QA email<input name="email" type="email" required autocomplete="off"></label>
+<label>Password<input name="password" type="password" required autocomplete="off"></label>
+<p id="error" role="alert"></p>
+<button>Sign in</button></form></dialog>
+<main>
+  <div class="intro"><p class="eyebrow">Sponsorships &nbsp; / &nbsp; Isolated QA</p>
+  <h1>Choose your placement</h1>
+  <p class="lede">Bring your brand into the Sunlit Crypt. Each campaign is reviewed before it goes live.</p></div>
+  <section id="catalog" class="catalog" aria-label="Sponsorship packages"></section>
+
+  <div class="columns">
+    <section class="panel">
+      <h2>Request a placement</h2>
+      <form id="booking">
+        <label>Package <select required name="slot" id="package"></select></label>
+        <label>Business name <input required maxlength="60" name="business"></label>
+        <label>Business category <select name="category"><option value="education">Education</option><option value="retail">Retail</option><option value="food">Food</option><option value="technology">Technology</option><option value="culture">Culture</option><option value="other">Other</option></select></label>
+        <label>Promotional message <input required maxlength="90" name="message"></label>
+        <label>Optional HTTPS destination <input maxlength="240" type="url" name="url"></label>
+        <label>Preferred start date (UTC) <input required type="date" name="start"></label>
+        <label>PNG creative <input name="creative" required type="file" accept="image/png"></label>
+        <p class="hint">32–640 × 32–360 pixels, RGB or RGBA, up to 36 KB. Export without animation or metadata. Weekend tournament requests start on Saturdays.</p>
+        <label class="check"><input type="checkbox" required name="policy"> I accept the family-safe sponsor policy. The campaign excludes gambling, alcohol, tobacco, adult content, scams, unverified crypto schemes and misleading claims.</label>
+        <button>Reserve dates</button>
+      </form>
+    </section>
+    <section class="panel" id="orders">
+      <h2>Payment and approval</h2>
+      <p class="hint" id="availability">Check the status of an existing reservation.</p>
+      <form id="status">
+        <label>Order reference <input required id="order" maxlength="36"></label>
+        <button>Check order</button>
+      </form>
+      <div id="receipt" aria-live="polite"></div>
+      <form hidden id="payment">
+        <label>Checkout email <input name="email" type="email" required maxlength="128"></label>
+        <button id="checkout">Open Flutterwave sandbox</button>
+      </form>
+      <form hidden id="reconcile">
+        <label>Flutterwave transaction ID <input required name="transaction" inputmode="numeric" pattern="[0-9]{1,20}"></label>
+        <button>Verify transaction</button>
+      </form>
+      <button class="quiet" type="button" id="cancel" hidden>Cancel unpaid reservation</button>
+    </section>
+  </div>
+  <details class="panel" id="moderation" hidden>
+    <summary>Moderation console</summary>
+    <p class="hint">Administrator authorization is checked by the server.</p>
+    <div class="controls">
+      <label>Queue <select id="queue"><option value="pending_review">Pending review</option><option value="approved">Scheduled, active or expired</option><option value="suspended">Suspended</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option><option value="reserved">Reserved</option></select></label>
+      <button id="loadQueue">Load queue</button>
+      <button id="nextQueue" hidden>Next page</button>
+      <button id="enable">Enable QA placements</button>
+      <button id="disable" class="quiet">Disable all placements</button>
+    </div>
+    <div id="review"></div>
+  </details>
+  <p role="status" id="notice" aria-live="polite"></p>
+</main>
+</body>
+</html>

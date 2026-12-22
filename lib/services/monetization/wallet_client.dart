@@ -4,8 +4,16 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../data/models/mflip_save_data.dart';
-import '../../features/profile/seasonal_titles.dart';
+import '../../data/repositories/contracts.dart';
 import 'contracts.dart';
+
+export '../../data/repositories/contracts.dart'
+    show
+        DailyTicket,
+        DailyCrown,
+        Standing,
+        LeaderboardCategory,
+        CompetitionGateway;
 
 abstract interface class WalletGateway {
   Future<WalletView> wallet(String uid);
@@ -33,23 +41,6 @@ abstract interface class ReceiptLookup {
     ShopProduct product,
     String transaction,
   );
-}
-
-typedef DailyTicket = ({String id, String date});
-typedef DailyCrown = ({String date, int coins, int score, int stars});
-typedef Standing = ({
-  String player,
-  int score,
-  int elapsedMs,
-  List<SeasonalAward> titles,
-});
-
-enum LeaderboardCategory { weekly, allTime, friends, cohort }
-
-abstract interface class CompetitionGateway {
-  Future<DailyTicket> startDaily(String uid);
-  Future<DailyCrown> submitDaily(String uid, String id, List<int> taps);
-  Future<List<Standing>> leaderboard(String uid, LeaderboardCategory category);
 }
 
 final class RetentionStatus {

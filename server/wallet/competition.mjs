@@ -21,7 +21,7 @@ function random(seed) {
     return (state - 1) % bound;
   };
 }
-export function replayDaily(date, taps, elapsedMs) {
+export function replayDaily(date, taps, elapsedMs, details = false) {
   check(/^\d{4}-\d{2}-\d{2}$/.test(date) && Array.isArray(taps) && taps.length <= 55 &&
     Number.isSafeInteger(elapsedMs) && elapsedMs >= 0 && elapsedMs < 120000, 'invalid replay');
   const seed = Number(date.replaceAll('-', ''));
@@ -38,7 +38,7 @@ export function replayDaily(date, taps, elapsedMs) {
   if (rotation === 0) for (const id of [8, 15]) slots[id].modifier = 'chain';
   if (rotation === 1) for (const id of [4, 13, 19]) slots[id].modifier = 'frost';
   const adjacent = (a, b) => Math.abs(a % 6 - b % 6) + Math.abs(Math.floor(a / 6) - Math.floor(b / 6)) === 1;
-  let first = null, pairs = 0, moves = 26, combo = 0, max = 0, points = 0, minMs = 0;
+  let first = null, pairs = 0, moves = 26, combo = 0, max = 0, points = 0, minMs = 0, misses = 0;
   for (const id of taps) {
     check(Number.isInteger(id) && id >= 0 && id < 24 && moves > 0 && pairs < 12, 'invalid tap');
     const slot = slots[id];
@@ -55,6 +55,7 @@ export function replayDaily(date, taps, elapsedMs) {
     moves--;
     if (slots[first].relic !== slot.relic) {
       combo = 0;
+      misses++;
       minMs += 550;
     } else {
       slots[first].matched = slot.matched = true;
@@ -80,7 +81,8 @@ export function replayDaily(date, taps, elapsedMs) {
   }
   check(pairs === 12 && elapsedMs >= minMs, 'incomplete or implausibly fast run');
   const stars = moves * 100 >= 26 * 35 && max >= 3 ? 3 : moves * 100 >= 26 * 20 ? 2 : 1;
-  return { stars, score: points + moves * 75 + Math.floor((120000 - elapsedMs) / 1000) * 10 };
+  return { stars, score: points + moves * 75 + Math.floor((120000 - elapsedMs) / 1000) * 10,
+    ...(details ? { maxCombo:max, maxMisses:misses } : {}) };
 }
 
 export class Competition {
@@ -160,7 +162,7 @@ export class Competition {
       const ticket = await tx.get('dailyTicket:' + uid + ':' + date);
       check(ticket?.id === id, 'server run ticket required');
       const elapsedMs = now - ticket.issued - 3000;
-      const result = replayDaily(date, taps, elapsedMs);
+      const {maxCombo,maxMisses,...result} = replayDaily(date,taps,elapsedMs,true);
       const period = week(now);
       const seatKey = 'leagueSeat:' + period + ':' + uid;
       const seat = await tx.get(seatKey);
@@ -183,8 +185,8 @@ export class Competition {
         cohort = await tx.get(prefix + group);
       }
       const weeklyKey = 'board:weekly:' + period;
-      const weekly = await tx.get(weeklyKey);
-      const all = await tx.get('board:all-time');
+      const weekly = tx.recordRank ? null : await tx.get(weeklyKey);
+      const all = tx.recordRank ? null : await tx.get('board:all-time');
       const playerKey = 'best:' + uid;
       const best = await tx.get(playerKey);
       const wallet = await tx.get('wallet:' + uid) ?? this.ledger.newWallet();
@@ -196,12 +198,17 @@ export class Competition {
         return [...rows.filter(player => player.uid !== uid), pick]
           .sort((a, b) => b.score - a.score || a.elapsedMs - b.elapsedMs || a.uid.localeCompare(b.uid)).slice(0, limit);
       };
+      const evidence={...row,mode:'daily',rules:1,issued:ticket.issued,verifiedAt:now,maxCombo,maxMisses};
+      if(tx.recordRank)await tx.recordRank(evidence);
+      tx.set('dailyEvidence:'+uid+':'+date,evidence);
       const reward = { id, ...result, coins: [150, 225, 300][result.stars - 1], crown: date };
       creditEarnedCoins(wallet, reward.coins);
       this.ledger.writeWallet(tx, uid, wallet);
       tx.set(claim, reward);
-      tx.set(weeklyKey, { players: update(weekly?.players ?? [], 50) });
-      tx.set('board:all-time', { players: update(all?.players ?? [], 50) });
+      if(!tx.recordRank){
+        tx.set(weeklyKey, { players: update(weekly?.players ?? [], 50) });
+        tx.set('board:all-time', { players: update(all?.players ?? [], 50) });
+      }
       tx.set(playerKey, { players: update(best?.players ?? [], 1) });
       tx.set(prefix + group, { players: update(cohort?.players ?? [], 30) });
       if (!seat) {
@@ -214,6 +221,11 @@ export class Competition {
 
   async scores(uid, category) {
     check(['weekly', 'allTime', 'friends', 'cohort'].includes(category), 'invalid leaderboard');
+    const now=this.clock();
+    if(this.store.readRank && ['weekly','allTime'].includes(category)){
+      const latest=await this.store.readRank(category==='weekly'?'weekly-'+week(now):'all-time',uid,now);
+      if(latest)return latest;
+    }
     const rows = await this.store.run(async tx => {
       const period = week(this.clock());
       if (category === 'weekly') return (await tx.get('board:weekly:' + period))?.players ?? [];

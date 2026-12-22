@@ -6,6 +6,13 @@ import '../models/mflip_save_data.dart';
 import 'cloud_sync_service.dart';
 import 'http_campaign_repository.dart';
 
+Future<String?> currentPlayerToken(String? uid) async {
+  if (uid == null || Firebase.apps.isEmpty) return null;
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null || user.uid != uid) return null;
+  return user.getIdToken();
+}
+
 CloudSyncService? _configured;
 bool _authEmulatorConfigured = false;
 

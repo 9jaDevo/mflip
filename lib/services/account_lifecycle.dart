@@ -17,6 +17,8 @@ import 'monetization/wallet_client.dart';
 
 final class AccountLifecycle {
   AccountLifecycle(this.saves, this.device);
+  static String? failureCode(Object error) =>
+      error is FirebaseAuthException ? error.code : null;
   final SaveSession saves;
   final DevicePlatform device;
   static const _appleEnabled = bool.fromEnvironment('MFLIP_APPLE_AUTH');

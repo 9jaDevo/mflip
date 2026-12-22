@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../data/repositories/contracts.dart' show SponsorSlot;
 import '../../engine/models/level_config.dart';
 import '../../engine/progression/session_progress.dart';
 import '../../game/themes/stage_theme.dart';
 import '../desktop_panel.dart';
+import '../sponsors/sponsor_banner.dart';
+import '../sponsors/sponsor_experience.dart';
 import 'chapter_art.dart';
 
 const _gold = Color(0xffffda83);
@@ -12,6 +15,7 @@ const _ink = Color(0xff191323);
 class SagaMapScreen extends StatefulWidget {
   const SagaMapScreen({
     super.key,
+    this.sponsors,
     required this.progress,
     required this.levels,
     this.onClaim,
@@ -27,6 +31,8 @@ class SagaMapScreen extends StatefulWidget {
   final SessionProgress progress;
   final List<LevelConfig> levels;
   final Future<void> Function()? onClaim;
+  final SponsorExperience? sponsors;
+
   @override
   State<SagaMapScreen> createState() => _SagaMapScreenState();
 }
@@ -200,6 +206,13 @@ class _SagaMapScreenState extends State<SagaMapScreen> {
                     label: const Text('Invite & Earn'),
                   ),
                 if (widget.status != null) widget.status!,
+                if (widget.sponsors != null &&
+                    MediaQuery.sizeOf(context).height >= 480)
+                  SponsorBanner(
+                    experience: widget.sponsors!,
+                    slot: SponsorSlot.theme,
+                    chapter: chapter,
+                  ),
                 Row(
                   children: [
                     IconButton(

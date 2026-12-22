@@ -9,6 +9,7 @@ import 'data/local/save_session.dart';
 import 'engine/progression/session_progress.dart';
 import 'features/events/event_route.dart';
 import 'features/gameplay/gameplay_screen.dart';
+import 'features/sponsors/sponsor_experience.dart';
 import 'game/mflip_palette.dart';
 import 'services/device_platform.dart';
 import 'services/monetization/monetization_session.dart';
@@ -24,11 +25,13 @@ final sessionProvider = Provider((ref) => SessionProgress());
 class MFlipApp extends ConsumerStatefulWidget {
   const MFlipApp({
     super.key,
+    this.sponsors,
     this.saves,
     this.monetization,
     this.onAccountReset,
     this.device = DevicePlatform.other,
   });
+  final SponsorExperience? sponsors;
   final DevicePlatform device;
   final MonetizationSession? monetization;
   final SaveSession? saves;
@@ -46,6 +49,7 @@ class _MFlipAppState extends ConsumerState<MFlipApp> {
   @override
   void initState() {
     super.initState();
+    widget.sponsors?.start();
     _channelOwner = this;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'available') await _openEvent();
@@ -78,6 +82,7 @@ class _MFlipAppState extends ConsumerState<MFlipApp> {
       _channelOwner = null;
       _channel.setMethodCallHandler(null);
     }
+    widget.sponsors?.dispose();
     super.dispose();
   }
 
@@ -102,6 +107,7 @@ class _MFlipAppState extends ConsumerState<MFlipApp> {
         child: child!,
       ),
       home: GameplayScreen(
+        sponsors: widget.sponsors,
         progress: widget.saves?.progress ?? ref.watch(sessionProvider),
         saves: widget.saves,
         monetization: widget.monetization,

@@ -21,7 +21,10 @@ class BossHud extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 3, 10, 5),
         child: Row(
           children: [
-            CustomPaint(size: const Size.square(40), painter: _Portrait(boss)),
+            CustomPaint(
+              size: const Size.square(40),
+              painter: BossPortrait(boss),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -99,8 +102,8 @@ class BossHud extends StatelessWidget {
 }
 
 /// Original vector masks drawn at HUD size, independent of Rive assets.
-class _Portrait extends CustomPainter {
-  const _Portrait(this.boss);
+class BossPortrait extends CustomPainter {
+  const BossPortrait(this.boss);
   final BossDefinition boss;
   @override
   void paint(Canvas canvas, Size size) {
@@ -168,5 +171,5 @@ class _Portrait extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Portrait oldDelegate) => boss != oldDelegate.boss;
+  bool shouldRepaint(BossPortrait oldDelegate) => boss != oldDelegate.boss;
 }

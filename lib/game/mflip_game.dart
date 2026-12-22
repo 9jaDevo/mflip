@@ -58,6 +58,7 @@ class MFlipGame extends FlameGame {
        sound = sound ?? SoundEngine(),
        haptics = haptics ?? HapticsEngine();
 
+  Image? Function()? lidEmblem;
   final SoundEngine sound;
   final HapticsEngine haptics;
   final _random = math.Random();
@@ -264,6 +265,7 @@ class MFlipGame extends FlameGame {
           slot: slot,
           relicArt: _relicArt!,
           art: _art!,
+          emblem: level.isCampaign && !level.isBoss ? lidEmblem : null,
           onPick: pick,
           canPick: canPick,
           skin: file == null ? null : VaultRiveSkin.attach(file),
@@ -310,8 +312,12 @@ class MFlipGame extends FlameGame {
         (!run.tutorial || slotId == run.tutorialTarget);
   }
 
+  void Function(int)? onAcceptedPick;
   void pick(int slotId) {
-    if (!_disposed && _run != null) _handle(_run!.tapSlot(slotId));
+    if (_disposed || _run == null) return;
+    final events = _run!.tapSlot(slotId);
+    if (events.isNotEmpty) onAcceptedPick?.call(slotId);
+    _handle(events);
   }
 
   void flash() {

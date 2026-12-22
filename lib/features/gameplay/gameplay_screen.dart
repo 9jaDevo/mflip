@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../data/local/feedback_preferences.dart';
 import '../../data/local/save_session.dart';
+import '../../data/repositories/contracts.dart' show SponsorSlot;
 import '../../engine/adaptive/performance_history.dart';
 import '../../engine/campaign/level_generator.dart';
 import '../../engine/fsm/game_state_machine.dart';
@@ -40,6 +41,7 @@ import '../saga_map/saga_map_screen.dart';
 import '../settings/account_preferences.dart';
 import '../settings/monetization_qa_panel.dart';
 import '../shop/shop_screen.dart';
+import '../sponsors/sponsor_experience.dart';
 import 'boss_encounter_fixture.dart';
 import 'gameplay_hud.dart';
 
@@ -57,6 +59,7 @@ enum StageAspect {
 class GameplayScreen extends StatefulWidget {
   const GameplayScreen({
     super.key,
+    this.sponsors,
     this.encounterFixture,
     this.device = DevicePlatform.other,
     this.onGameReadyForInstrumentation,
@@ -66,6 +69,7 @@ class GameplayScreen extends StatefulWidget {
     this.routeObserver,
     this.onAccountReset,
   });
+  final SponsorExperience? sponsors;
   final SaveSession? saves;
   final VoidCallback? onAccountReset;
   final DevicePlatform device;
@@ -106,6 +110,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     _useWildcard = false;
   }
 
+  String? _reportedLid;
   bool _preparing = true;
   bool _assist = false;
   bool _muted = false;
@@ -420,6 +425,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                                 () => save.transactions['titleHumor'] = value,
                               );
                               unawaited(save.persist());
+                              unawaited(_saveTitlePreference(value));
                             },
                     ),
                   ],
@@ -451,6 +457,32 @@ class _GameplayScreenState extends State<GameplayScreen>
   void initState() {
     super.initState();
     FocusManager.instance.addEarlyKeyEventHandler(_desktopKey);
+    final sponsors = widget.sponsors;
+    if (sponsors != null) {
+      sponsors.addListener(_refresh);
+      _game.lidEmblem = () {
+        final d = sponsors.active(SponsorSlot.mystery);
+        if (d == null || _preparing || _game.result != null || _suspended) {
+          return null;
+        }
+        if (_reportedLid != d.placement.id) {
+          _reportedLid = d.placement.id;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                !_suspended &&
+                !_preparing &&
+                _game.result == null &&
+                ModalRoute.of(context)?.isCurrent == true &&
+                sponsors.visible(d)) {
+              sponsors.report(d, _selected.chapter);
+            } else {
+              _reportedLid = null;
+            }
+          });
+        }
+        return d.image;
+      };
+    }
     _game.haptics.hardwareAllowed = widget.device != DevicePlatform.pc;
     _intro =
         _retention &&
@@ -681,6 +713,14 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
   }
 
+  Future<void> _saveTitlePreference(bool enabled) async {
+    try {
+      await widget.sponsors?.profiles?.setHumorousTitles(enabled);
+    } on Object {
+      // The local preference still masks humorous titles offline.
+    }
+  }
+
   void _refresh() {
     if (_refreshQueued || !mounted) return;
     _refreshQueued = true;
@@ -741,6 +781,8 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   @override
   void dispose() {
+    widget.sponsors?.removeListener(_refresh);
+    _game.lidEmblem = null;
     FocusManager.instance.removeEarlyKeyEventHandler(_desktopKey);
     widget.monetization?.authoritative.removeListener(_walletChanged);
     widget.routeObserver?.unsubscribe(this);
@@ -1026,8 +1068,12 @@ class _GameplayScreenState extends State<GameplayScreen>
     final competitive = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            DailyVaultScreen(service: widget.monetization, assist: _assist),
+        builder: (_) => DailyVaultScreen(
+          service: widget.monetization,
+          assist: _assist,
+          sponsors: widget.sponsors,
+          chapter: _selected.chapter,
+        ),
       ),
     );
     if (!mounted) return;
@@ -1153,6 +1199,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => SagaMapScreen(
+          sponsors: widget.sponsors,
           onInvite: _invite,
           onShop: _shop,
           onProfile: widget.saves == null ? null : _profile,
@@ -1671,6 +1718,24 @@ class _GameplayScreenState extends State<GameplayScreen>
                           Expanded(
                             child: Column(
                               children: [
+                                if (!_preparing &&
+                                    result == null &&
+                                    run != null &&
+                                    run.level.isCampaign &&
+                                    !run.level.isBoss)
+                                  if (widget.sponsors?.active(
+                                        SponsorSlot.mystery,
+                                      )
+                                      case final delivery?)
+                                    Text(
+                                      'Sponsored · ${delivery.placement.business}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xfff2d598),
+                                        fontSize: 12,
+                                      ),
+                                    ),
                                 if (!desktop &&
                                     !_preparing &&
                                     run?.boss != null)

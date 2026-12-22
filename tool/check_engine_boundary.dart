@@ -80,8 +80,16 @@ EngineBoundaryReport checkEngineBoundary({Directory? packageRoot}) {
           .toList()
         ..sort((File a, File b) => a.path.compareTo(b.path));
 
+  final otherFiles = [
+    for (final root in ['lib/features/', 'lib/game/', 'lib/data/repositories/'])
+      if (Directory.fromUri(rootUri.resolve(root)).existsSync())
+        ...Directory.fromUri(rootUri.resolve(root))
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.dart')),
+  ];
   final violations = <BoundaryViolation>[];
-  for (final file in files) {
+  for (final file in [...files, ...otherFiles]) {
     final relativePath = Uri.decodeComponent(
       file.absolute.uri.path.substring(rootUri.path.length),
     );
@@ -116,7 +124,9 @@ List<BoundaryViolation> findViolationsInSource(
       final uri = literal.stringValue;
       final reason = uri == null
           ? 'directive URI must be a literal string'
-          : _rejectionReason(relativePath, uri);
+          : _isInsideEngine(relativePath)
+          ? _rejectionReason(relativePath, uri)
+          : _repositoryRejection(relativePath, uri);
       if (reason != null) {
         violations.add(
           BoundaryViolation(
@@ -187,6 +197,16 @@ String? _rejectionReason(String fromFile, String uri) {
       : 'upward import: relative path leaves lib/engine/';
 }
 
+String? _repositoryRejection(String file, String uri) {
+  final sdk =
+      uri.startsWith('package:firebase_') ||
+      uri.startsWith('package:cloud_firestore/');
+  if (sdk) {
+    return 'backend SDK imports must stay in infrastructure adapters';
+  }
+  return null;
+}
+
 String _normalize(String path) => Uri(path: path).normalizePath().path;
 
 bool _isInsideEngine(String packageRelativePath) =>
@@ -197,7 +217,7 @@ void main() {
   if (report.isClean) {
     stdout.writeln(
       'Engine boundary OK: ${report.filesChecked} file(s) under '
-      '${EngineBoundary.engineRoot}/ are pure Dart.',
+      '${EngineBoundary.engineRoot}/ are pure Dart. SDK boundary checked.',
     );
     return;
   }
@@ -205,8 +225,7 @@ void main() {
   final onGitHub = Platform.environment['GITHUB_ACTIONS'] == 'true';
   stderr.writeln(
     'Engine boundary violated: ${report.violations.length} disallowed '
-    'directive(s) under ${EngineBoundary.engineRoot}/ '
-    '(see lib/engine/engine_boundary.dart):',
+    'engine or repository directive(s):',
   );
   for (final v in report.violations) {
     stderr.writeln(

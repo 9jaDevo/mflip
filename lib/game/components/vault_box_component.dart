@@ -25,6 +25,7 @@ final class VaultBoxComponent extends PositionComponent
   VaultBoxComponent({
     required VaultSlot slot,
     required this.relicArt,
+    this.emblem,
     required this.art,
     required this.onPick,
     required this.canPick,
@@ -32,6 +33,8 @@ final class VaultBoxComponent extends PositionComponent
   }) : _slot = slot,
        _skin = skin;
 
+  final Image? Function()? emblem;
+  static final _emblemInk = Paint()..filterQuality = FilterQuality.low;
   final RelicArt relicArt;
   final VaultArt art;
   final void Function(int) onPick;
@@ -237,6 +240,23 @@ final class VaultBoxComponent extends PositionComponent
   ];
 
   void _drawOverlays(Canvas canvas) {
+    if (_visual == VaultVisual.closed && bossWarningProgress == null) {
+      final logo = emblem?.call();
+      if (logo != null) {
+        final width = logo.width.toDouble(), height = logo.height.toDouble();
+        final scale = 16 / math.max(width, height);
+        canvas.drawImageRect(
+          logo,
+          Rect.fromLTWH(0, 0, width, height),
+          Rect.fromCenter(
+            center: const Offset(34, 31),
+            width: width * scale,
+            height: height * scale,
+          ),
+          _emblemInk,
+        );
+      }
+    }
     if (hoverReady) canvas.drawCircle(const Offset(50, 48), 62, _hoverLight);
     if (_slot.modifier == SlotModifier.frost && _visual == VaultVisual.closed) {
       canvas.drawRRect(_warningBounds, _paint..color = const Color(0xa0136cb9));
