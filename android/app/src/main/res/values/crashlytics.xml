@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Build-only and manual Firebase QA configurations carry no mapping ID.
+         A symbolication QA build must supply the Crashlytics build integration. -->
+    <bool name="com.crashlytics.RequireBuildId">false</bool>
+</resources>

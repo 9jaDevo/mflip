@@ -243,7 +243,10 @@ final class FirebaseWalletClient
       'action': action.name,
       'id': id,
     });
-    return WalletView.fromJson(readObject(json['wallet']));
+    return WalletView.fromJson(
+      readObject(json['wallet']),
+      coinDelta: json['coinDelta'] as int?,
+    );
   }
 
   @override

@@ -31,6 +31,16 @@ final class SaveSession {
   DateTime? _firstWrite;
   PlayerIdentity? identity;
   bool assist;
+  bool deletionPending = false;
+
+  Future<void> pauseForDeletion() async {
+    deletionPending = true;
+    _syncRequested = false;
+    // Bound by the existing auth/campaign request deadlines.
+    await _sync;
+    await repository?.flush();
+  }
+
   Json? activeRun;
   final Json transactions;
   DateTime? lastSync;
@@ -51,7 +61,10 @@ final class SaveSession {
     SaveRepository? repository;
     try {
       repository = await AtomicSaveRepository.open();
-      return SaveSession(repository, await repository.load());
+      final session = SaveSession(repository, await repository.load());
+      session.deletionPending =
+          await (repository as AtomicSaveRepository).deletionProof() != null;
+      return session;
     } on UnsupportedSaveVersion {
       return SaveSession(null, null)..localError.value = true;
     } on Exception {
@@ -61,7 +74,7 @@ final class SaveSession {
 
   Future<void> persist() async {
     final target = repository;
-    if (target == null) return;
+    if (target == null || deletionPending) return;
     final now = _clock().toUtc();
     _firstWrite ??= now;
     final save = MFlipSave.capture(
@@ -96,7 +109,9 @@ final class SaveSession {
   /// changed. Merge into the live state so a delayed response cannot roll back
   /// gameplay, a chest claim, or the local active run.
   Future<void> sync({bool refresh = false}) {
-    if (cloud == null || waitingForRecovery) return Future.value();
+    if (cloud == null || waitingForRecovery || deletionPending) {
+      return Future.value();
+    }
     _syncRequested = true;
     if (refresh) _lastUploaded = null;
     return _sync ??= _drain().whenComplete(() => _sync = null);
@@ -112,7 +127,9 @@ final class SaveSession {
         final user = await service.auth.authenticate().timeout(
           const Duration(seconds: 15),
         );
-        if (user == null || (identity != null && identity!.uid != user.uid)) {
+        if (deletionPending ||
+            user == null ||
+            (identity != null && identity!.uid != user.uid)) {
           continue;
         }
         if (identity != user) {
@@ -120,6 +137,7 @@ final class SaveSession {
           await persist();
         }
         final merged = await service.repository.merge(user.uid, local);
+        if (deletionPending) return;
         final before = canonicalJson(CampaignData.capture(progress).toJson());
         merged.apply(progress);
         _lastUploaded = canonicalJson(merged.toJson());
@@ -172,7 +190,7 @@ final class SaveSession {
 
   Future<PlayerIdentity> link(AccountLinkRequest request) async {
     final service = cloud;
-    if (service == null || identity == null) {
+    if (deletionPending || service == null || identity == null) {
       throw StateError('Cloud player has not been initialized');
     }
     final current = await service.auth.authenticate();

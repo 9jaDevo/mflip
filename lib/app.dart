@@ -26,11 +26,13 @@ class MFlipApp extends ConsumerStatefulWidget {
     super.key,
     this.saves,
     this.monetization,
+    this.onAccountReset,
     this.device = DevicePlatform.other,
   });
   final DevicePlatform device;
   final MonetizationSession? monetization;
   final SaveSession? saves;
+  final VoidCallback? onAccountReset;
 
   @override
   ConsumerState<MFlipApp> createState() => _MFlipAppState();
@@ -38,11 +40,13 @@ class MFlipApp extends ConsumerStatefulWidget {
 
 class _MFlipAppState extends ConsumerState<MFlipApp> {
   static const _channel = MethodChannel('mflip/events');
+  static _MFlipAppState? _channelOwner;
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
+    _channelOwner = this;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'available') await _openEvent();
     });
@@ -70,7 +74,10 @@ class _MFlipAppState extends ConsumerState<MFlipApp> {
 
   @override
   void dispose() {
-    _channel.setMethodCallHandler(null);
+    if (identical(_channelOwner, this)) {
+      _channelOwner = null;
+      _channel.setMethodCallHandler(null);
+    }
     super.dispose();
   }
 
@@ -99,6 +106,7 @@ class _MFlipAppState extends ConsumerState<MFlipApp> {
         saves: widget.saves,
         monetization: widget.monetization,
         routeObserver: eventRoutes,
+        onAccountReset: widget.onAccountReset,
         device: widget.device,
       ),
       debugShowCheckedModeBanner: false,

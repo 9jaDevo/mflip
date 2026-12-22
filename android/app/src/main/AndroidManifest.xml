@@ -13,10 +13,16 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <application
         android:label="mFlip"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/mflip_data_extraction"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${mflipAdMobAppId}" />
         <meta-data android:name="com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT" android:value="true" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="${mflipAnalyticsDeactivated}" />
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
         <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="@string/mflip_pgs_project" />
         <meta-data android:name="com.google.android.gms.games.SUPPRESS_GAME_PROFILE_CREATION" android:value="true" />
         <receiver android:name="com.mflip.game.VaultReminder" android:exported="false" />

@@ -6,7 +6,8 @@ service cloud.firestore {
     }
     match /phase5Progress/{uid} {
       function ownsSave() {
-        return request.auth != null && request.auth.uid == uid;
+        return request.auth != null && request.auth.uid == uid
+          && !exists(/databases/$(database)/documents/deletedAccounts/$(uid));
       }
       allow get: if ownsSave();
       allow create, update: if ownsSave()

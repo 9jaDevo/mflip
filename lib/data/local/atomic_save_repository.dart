@@ -66,6 +66,29 @@ final class AtomicSaveRepository implements SaveRepository {
     await temp.rename(_file(suffix).path);
   }
 
+  Future<String?> deletionProof() => _serialize(
+    () async => await _file('.delete').exists()
+        ? _file('.delete').readAsString()
+        : null,
+  );
+
+  Future<void> rememberDeletion(String proof) =>
+      _serialize(() => _replace(proof, '.delete'));
+
+  Future<void> eraseAccount() => _serialize(() async {
+    for (final suffix in [
+      '',
+      '.bak',
+      '.tmp',
+      '.bak.tmp',
+      '.delete.tmp',
+      '.delete',
+    ]) {
+      final file = _file(suffix);
+      if (await file.exists()) await file.delete();
+    }
+  });
+
   @override
   Future<void> flush() => _queue;
 }

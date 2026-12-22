@@ -53,7 +53,7 @@ enum RewardState { pending, settled, expired }
 enum LevelTransition { next, map }
 
 final class WalletView {
-  WalletView.fromJson(Map<String, Object?> json)
+  WalletView.fromJson(Map<String, Object?> json, {this.coinDelta})
     : owned = Set.unmodifiable((json['owned'] as List? ?? []).cast<String>()),
       claimedToday = json['claimedToday'] == true,
       passExpired = json['passExpired'] == true,
@@ -78,6 +78,7 @@ final class WalletView {
   final Set<String> owned;
   final bool claimedToday, passExpired;
   final int periodCoins;
+  final int? coinDelta;
   final int paidCoins, promoCoins, keys, maxKeys, revision;
   final Map<String, int> boosters;
   final WalletEntitlements entitlements;

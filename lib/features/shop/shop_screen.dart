@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
+import '../../services/telemetry.dart';
 import '../desktop_panel.dart';
 import 'shop_art.dart';
 
@@ -152,6 +153,12 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
             }
           : 'Purchase reversed';
       await session.saves.persist();
+      if (status == ReceiptState.verified && !session.saves.localError.value) {
+        MobileTelemetry.events.emit(TelemetryEvent.iap_purchase_success, {
+          'product_id': sku.id,
+          'platform': session.platform.name,
+        }, occurrence: id);
+      }
     } on Exception {
       message = 'Verification pending. Check your connection.';
     } finally {

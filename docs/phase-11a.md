@@ -1,0 +1,39 @@
+# Phase 11A technical release hardening
+
+Baseline c7e85114b84652ffc0a1facfa6b6077082d2129d, annotated phase-10-web-playable. The Pure Dart engine and Phase 10 playable source are outside this change.
+
+## Telemetry
+
+The Blueprint §11.2 defines 16 event names. Telemetry validates required and optional fields, finite numeric values and safe categorical strings. Occurrence keys are kept in memory and stay off the wire. Live gameplay callbacks produce level, tutorial, achievement, reconciliation and booster events. Wallet action credit/debit metadata comes from the committed server action and omits deduplicated action retries. Verified ad status and verified purchase receipts drive the two monetization events. USD price is omitted when the verified receipt does not contain that value. The remaining categories have contracts, and future producers require their own consent and trusted data. The web funnel does not emit referral telemetry. ref_uid is rejected until there is an approved pseudonymous attribution design.
+
+Firebase telemetry is QA-only and requires a separate package, a configured isolated Firebase project matching MFLIP_TELEMETRY_QA_PROJECT, and explicit device consent. Native plist/manifest collection defaults are off. HPE/PC and browser skip the adapter. Crash handlers preserve existing Flutter and dispatcher handlers, strip exception message content from submitted Dart diagnostics and keep automatic Crashlytics report upload disabled. Consent can release pending QA reports. Validate real SDK network behavior and symbolicated crashes on the isolated project before production.
+
+For symbols, retain the exact Android R8 mapping.txt, native symbols and Flutter split-debug-info files and archive matching iOS dSYMs. A provisioned symbolication build must include the official Firebase Crashlytics Gradle mapping/build-ID integration for Android and the matching GoogleService-Info.plist and Pods upload tooling for iOS. scripts/upload_crash_symbols.sh prepares an explicitly authorized QA upload path for split Dart symbols or iOS dSYMs. The dry run does not include production Firebase build IDs. Verify a readable QA stack in Crashlytics before approving release. [Flutter Crashlytics setup](https://firebase.google.com/docs/crashlytics/flutter/get-started)
+
+## Account lifecycle and Apple
+
+Set MFLIP_ACCOUNT_URL to the approved origin for the isolated QA backend. For a debug build, loopback can use ADB reverse. Start both emulators with a demo project and set MFLIP_ENABLE_DELETION_QA=true on the server. Once deletion is initiated, retries use the same persisted proof. Backend operations and campaign rules reject the tombstoned UID. The local account is reset after deletion confirmation and local save cleanup. The existing backend is gated to isolated configurations, and the deletion route is limited to emulator QA. See [the deletion and retention draft](../store_assets/account-deletion.md) for external request operations and remaining production work.
+
+To QA Apple linking, configure the iOS bundle ID and its Apple capability for Sign in with Apple, regenerate the matching provisioning profile and enable Apple in the isolated Firebase project. Set MFLIP_APPLE_AUTH=true and use the approved Firebase app configuration. Links preserve the existing Firebase UID, including its wallet. The provider token and one-time raw nonce go directly to Firebase for verification. No email-based merge is allowed. For an Apple-linked account, use iOS to reauthenticate and revoke the current Apple authorization during deletion. An external verified process remains necessary for a user without access to iOS. The Android/HPE Play Games identity path remains the existing provider integration. [Firebase federated auth](https://firebase.google.com/docs/auth/flutter/federated-auth) · [Apple account deletion](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion/)
+
+## Release builds
+
+- Android QA uses the existing debug signing identity for an optimized app bundle. Build with flutter build appbundle --release --target-platform android-arm,android-arm64,android-x64. Validate bundletool, verify_aab_abis.sh and zipalign -c -P 16 for the supported splits.
+- A production Android build requires mflipProduction=true in Gradle, the original upload key using android/key.properties.example, approved Firebase options and the approved production AdMob app ID. The manifest requires an AdMob app ID for the installed SDK. Production QA flags, emulator hosts and sample AdMob IDs are rejected. These checks prepare the build and do not turn on monetization.
+- The manual iOS workflow uses the macOS 26 runner with Xcode 26.6 and requires an iOS 26 SDK or later. It builds without code signing and checks the app privacy manifest and the iOS 15 deployment target. The proposed TestFlight path requires a separately approved signed IPA with an approved app ID. App Store Connect keys and profiles stay outside source control. Recheck Apple's SDK floor before upload.
+- Set MFLIP_PRIVACY_URL and MFLIP_TERMS_URL only after the public documents are approved and hosted. Until configured the account page shows publication pending. Review public declarations against the actual submitted build and verify all [launch gates](../store_assets/LAUNCH_CHECKLIST.md).
+
+## Audit follow-ups
+
+The deletion sweep is suitable for isolated QA. Production requires a bounded, indexed or queued cleanup job, monitoring, retention review, provider revocation and deletion, and an authenticated external request workflow. Review UID-bound transaction tombstones and provider purchase transfer policy before accepting live payments. Never restore purchased grants from untrusted campaign progress. Continue to require independent production approval for hosted endpoints, live ads, billing, telemetry and accounts.
+
+## Local evidence
+
+- The full Flutter rerun passed 156 tests. An earlier combined run timed out during concurrent Windows file I/O in the new erasure test. That test passed separately and in the full rerun.
+- The full server run passed 25 tests with the Firestore emulator, including referral concurrency, the deletion receipt retry and cross-account checks. A separate Firebase Auth emulator HTTP run deleted a disposable account, rejected its old token, preserved access for the second account and accepted a receipt retry.
+- The isolated Android QA package ran on HPE. Runtime captures show Feedback settings, Account & Preferences, both confirmations and a fresh Level 1 after a confirmed local erasure. They are stored under .dart_tool/phase11a.
+- Android release configuration rejected missing production signing material. The optimized QA bundle kept R8 and passed bundletool validation, 16 KB ELF checks for the ten required libraries and 16 KB ZIP checks for all eight arm64-v8a and x86_64 APK splits. The merged manifest shows API 36, telemetry deactivation and Android backup/device-transfer exclusions. The bundled ad and billing SDKs retain transitive AD_ID, AdServices, billing, network and foreground-service permissions for release declaration review.
+- The optimized bundle SHA-256 is `47355857ed98436cba87149b4850c777b43d886fde213f9dfe9b9ab249a22073`. Android Gradle emitted warnings about the inherited Amazon SDK bytecode and a missing optional ProGuard file. R8 and release lint completed.
+- Native Apple linking and revocation, Xcode compilation, provider diagnostics and symbolication remain pending. Confirm iOS backup behavior, provider retention, trusted Apple revocation evidence and the public account-deletion workflow before release.
+
+Store submission, closed testing and production activation require separate approval. Preserve the Phase 9 physical device performance gates, the Phase 10 web and ad network gates and the Phase 11B final checkpoint.

@@ -7,11 +7,15 @@ import '../models/mflip_save_data.dart';
 import 'cloud_sync_service.dart';
 import 'http_campaign_repository.dart';
 
+CloudSyncService? _configured;
+bool _authEmulatorConfigured = false;
+
 /// Cloud support is opt-in through build configuration. Demo projects only
 /// connect to the supplied local emulators.
 Future<CloudSyncService?> configureFirebase({
   required DevicePlatform device,
 }) async {
+  if (_configured case final existing?) return existing;
   const host = String.fromEnvironment('MFLIP_FIREBASE_EMULATOR_HOST');
   const project = String.fromEnvironment('MFLIP_FIREBASE_PROJECT_ID');
   const apiKey = String.fromEnvironment('MFLIP_FIREBASE_API_KEY');
@@ -25,24 +29,27 @@ Future<CloudSyncService?> configureFirebase({
           sender.isEmpty)) {
     return null;
   }
-  final app = await Firebase.initializeApp(
-    options: host.isNotEmpty
-        ? const FirebaseOptions(
-            apiKey: 'demo-api-key',
-            appId: '1:1234567890:android:0000000000000000',
-            messagingSenderId: '1234567890',
-            projectId: 'demo-mflip-phase5b',
-          )
-        : const FirebaseOptions(
-            apiKey: apiKey,
-            appId: appId,
-            messagingSenderId: sender,
-            projectId: project,
-          ),
-  );
+  final app = Firebase.apps.isNotEmpty
+      ? Firebase.app()
+      : await Firebase.initializeApp(
+          options: host.isNotEmpty
+              ? const FirebaseOptions(
+                  apiKey: 'demo-api-key',
+                  appId: '1:1234567890:android:0000000000000000',
+                  messagingSenderId: '1234567890',
+                  projectId: 'demo-mflip-phase5b',
+                )
+              : const FirebaseOptions(
+                  apiKey: apiKey,
+                  appId: appId,
+                  messagingSenderId: sender,
+                  projectId: project,
+                ),
+        );
   final auth = FirebaseAuth.instanceFor(app: app);
-  if (host.isNotEmpty) {
+  if (host.isNotEmpty && !_authEmulatorConfigured) {
     await auth.useAuthEmulator(host, 9099, automaticHostMapping: false);
+    _authEmulatorConfigured = true;
   }
   final player = FirebasePlayerAuth(auth);
   if (device == DevicePlatform.pc) {
@@ -51,7 +58,7 @@ Future<CloudSyncService?> configureFirebase({
       url,
       localQa: host.isNotEmpty,
     );
-    return CloudSyncService(
+    return _configured = CloudSyncService(
       player,
       HttpCampaignRepository(endpoint, (uid) async {
         final user = auth.currentUser;
@@ -61,11 +68,17 @@ Future<CloudSyncService?> configureFirebase({
     );
   }
   final firestore = FirebaseFirestore.instanceFor(app: app);
+  // The app owns its durable offline save. Remove any older SDK disk cache
+  // before the first read and keep subsequent campaign data in memory.
+  firestore.settings = const Settings(persistenceEnabled: false);
   if (host.isNotEmpty) {
-    firestore.settings = const Settings(persistenceEnabled: false);
     firestore.useFirestoreEmulator(host, 8080, automaticHostMapping: false);
   }
-  return CloudSyncService(player, FirestoreCampaignRepository(firestore));
+  await firestore.clearPersistence();
+  return _configured = CloudSyncService(
+    player,
+    FirestoreCampaignRepository(firestore),
+  );
 }
 
 final class FirebasePlayerAuth implements PlayerAuth, PlatformRecoveryAuth {
@@ -123,7 +136,9 @@ final class FirebasePlayerAuth implements PlayerAuth, PlatformRecoveryAuth {
       ).credential(idToken: request.token, rawNonce: request.rawNonce),
     };
     final linked = (await user.linkWithCredential(credential)).user;
-    if (linked == null || linked.uid != user.uid) {
+    if (linked == null ||
+        linked.uid != user.uid ||
+        auth.currentUser?.uid != user.uid) {
       throw StateError('Account link changed player identity');
     }
     return _identity(linked);

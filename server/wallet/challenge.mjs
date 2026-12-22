@@ -29,7 +29,15 @@ export async function createChallenge(store, uid, data, now = Date.now()) {
 
 export async function loadChallenge(store, id, now = Date.now()) {
   if (!validId(id)) return null;
-  const row = await store.run(tx => tx.get('challenge:'+id));
+  const row = await store.run(async tx => {
+    const challenge = await tx.get('challenge:'+id);
+    if (!challenge?.payload) return null;
+    const invite = await tx.get('invite:'+challenge.payload.token);
+    if (!invite || invite.disabled) return null;
+    try { await tx.assertActive?.(invite.uid); }
+    catch (error) { if (error.status === 410) return null; throw error; }
+    return challenge;
+  });
   return row?.expires > now && row.payload.version === 1 ? row.payload : null;
 }
 

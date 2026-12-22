@@ -1,0 +1,28 @@
+name: iOS build validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.5'
+      - name: Select Xcode 26 and check the installed SDK
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          test "${sdk%%.*}" -ge 26
+      - run: flutter pub get --enforce-lockfile
+      - name: Validate iOS release compilation without signing
+        run: flutter build ios --release --no-codesign
+      - name: Confirm minimum deployment target and privacy manifest
+        run: |
+          test "$(/usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' build/ios/iphoneos/Runner.app/Info.plist)" = 15.0
+          plutil -lint build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy

@@ -84,7 +84,9 @@ export class Ledger {
     return this.store.run(async tx => {
       const invite = await tx.get('invite:' + token);
       const now = this.clock();
-      requireCondition(invite && invite.uid !== uid, 403, 'invalid invite');
+      requireCondition(invite && !invite.disabled && invite.uid !== uid, 403, 'invalid invite');
+      await tx.assertActive?.(uid);
+      await tx.assertActive?.(invite.uid);
       const previous = await tx.get('referred:' + uid);
       if (previous) {
         requireCondition(previous.token === token, 409, 'already referred');
@@ -226,6 +228,7 @@ export class Ledger {
         requireCondition(prior.action === action, 409, 'idempotency conflict');
         return { ...prior.result, wallet: view(wallet, now) };
       }
+      const before = Math.max(0, wallet.paidCoins) + wallet.promoCoins;
       const dayKey = 'daily:' + uid + ':' + action + ':' + today;
       let result;
       const exchange = {
@@ -284,7 +287,8 @@ export class Ledger {
       }
       tx.set(operation, { action, result });
       this.writeWallet(tx, uid, wallet);
-      return { ...result, wallet: view(wallet, now) };
+      const balanceAfter = Math.max(0, wallet.paidCoins) + wallet.promoCoins;
+      return { ...result, wallet: view(wallet, now), coinDelta: balanceAfter - before };
     });
   }
 

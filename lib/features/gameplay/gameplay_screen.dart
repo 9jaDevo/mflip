@@ -16,12 +16,14 @@ import '../../engine/retention/retention_rules.dart' show DailyVault;
 import '../../game/components/boss_hud.dart';
 import '../../game/mflip_game.dart';
 import '../../game/themes/stage_theme.dart';
+import '../../services/account_lifecycle.dart';
 import '../../services/device_platform.dart';
 import '../../services/monetization/contracts.dart';
 import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
 import '../../services/notifications/native_reminders.dart';
 import '../../services/platform_games/platform_games.dart';
+import '../../services/telemetry.dart';
 import '../challenge/share_challenge.dart';
 import '../profile/achievement_tracker.dart';
 import '../profile/achievements.dart';
@@ -31,6 +33,7 @@ import '../profile/seasonal_title_badge.dart';
 import '../retention/daily_vault_screen.dart';
 import '../retention/vault_status.dart';
 import '../saga_map/saga_map_screen.dart';
+import '../settings/account_preferences.dart';
 import '../settings/monetization_qa_panel.dart';
 import '../shop/shop_screen.dart';
 import 'boss_encounter_fixture.dart';
@@ -57,8 +60,10 @@ class GameplayScreen extends StatefulWidget {
     this.saves,
     this.monetization,
     this.routeObserver,
+    this.onAccountReset,
   });
   final SaveSession? saves;
+  final VoidCallback? onAccountReset;
   final DevicePlatform device;
   final ValueChanged<MFlipGame>? onGameReadyForInstrumentation;
   final RouteObserver<ModalRoute<dynamic>>? routeObserver;
@@ -425,10 +430,31 @@ class _GameplayScreenState extends State<GameplayScreen>
       _achievements?.evaluate();
       _achievements?.onUnlock = (a) {
         _notices.add(a);
+        final created = widget.saves?.createdAt;
+        MobileTelemetry.events.emit(TelemetryEvent.achievement_unlocked, {
+          'achievement_id': a.name,
+          'rarity': a.rarity.name,
+          'minutes_since_install': created == null
+              ? 0
+              : DateTime.now().difference(created).inMinutes.clamp(0, 1000000),
+        }, occurrence: a.name);
         _refresh();
       };
-      _game.onAchievementEvent = _achievements?.game;
     }
+    _game.onAchievementEvent = (run, event, earned) {
+      _achievements?.game(run, event, earned);
+      _trackRun(run, event);
+    };
+    _game.onReconciled = (count) {
+      final run = _game.run;
+      if (count > 0 && run != null) {
+        MobileTelemetry.events.emit(
+          TelemetryEvent.app_error_reconcile,
+          {'level_id': run.level.levelId, 'mismatch_count': count},
+          occurrence: '${run.runId}:${run.movesRemaining}:${run.phase.name}',
+        );
+      }
+    };
     widget.monetization?.onCampaignCoinsEarned = _achievements?.campaignReward;
     widget.monetization?.applyKey = (id) {
       if (!_retention) return false;
@@ -552,7 +578,9 @@ class _GameplayScreenState extends State<GameplayScreen>
       setState(() {
         _levels = levels;
         _levelIndex = fixture == null ? _game.progress.current - 1 : 0;
-        final saved = widget.saves?.activeRun;
+        final saved = widget.saves?.deletionPending == true
+            ? null
+            : widget.saves?.activeRun;
         if (fixture == null && saved != null) {
           try {
             final id = saved['levelId'] as int;
@@ -605,6 +633,7 @@ class _GameplayScreenState extends State<GameplayScreen>
           });
           unawaited(widget.monetization?.recoverReward());
         } else if (_retention &&
+            widget.saves?.deletionPending != true &&
             !_suspended &&
             _game.isReady &&
             _settingsReady &&
@@ -662,6 +691,10 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   void _start({DailyVault? daily, String? ticket}) {
+    if (widget.saves?.deletionPending == true) {
+      unawaited(_accountPreferences());
+      return;
+    }
     if (!_game.isReady ||
         !_settingsReady ||
         _levels.isEmpty ||
@@ -717,9 +750,58 @@ class _GameplayScreenState extends State<GameplayScreen>
     });
   }
 
+  void _trackRun(GameStateMachine run, GameEvent event) {
+    if (run.runId.isEmpty) return;
+    final platform = widget.device.name;
+    final kind = switch (event) {
+      LevelInitialized() => TelemetryEvent.level_start,
+      LevelWon() => TelemetryEvent.level_complete,
+      LevelLost() => TelemetryEvent.level_fail,
+      _ => null,
+    };
+    if (kind != null) {
+      MobileTelemetry.events.emit(kind, <String, Object>{
+        'platform': platform,
+        'level_id': run.level.levelId,
+        if (event is LevelWon) 'stars': event.stars,
+        if (event is LevelWon || event is LevelLost)
+          'moves_left': run.movesRemaining,
+        if (event is LevelLost) 'fail_reason': event.reason.name,
+      }, occurrence: run.runId);
+    }
+    final step = switch (event) {
+      InitialPeekEnded() => 0,
+      PairMatched() when run.board.pairsMatched == 1 => 1,
+      LevelWon() => 2,
+      _ => null,
+    };
+    if (run.tutorial && step != null) {
+      MobileTelemetry.events.emit(TelemetryEvent.ftue_step_complete, {
+        'step_index': step,
+        'elapsed_sec': (run.elapsedTime?.inMilliseconds ?? 0) / 1000,
+        'platform': platform,
+      }, occurrence: '${run.runId}:$step');
+    }
+  }
+
   void _useBooster(Booster booster) {
     final free = booster == Booster.bossShield && _game.run?.freeShield == true;
-    if (!_game.activateBooster(booster, free: free) && mounted) {
+    final before = _game.coins;
+    final run = _game.run;
+    if (_game.activateBooster(booster, free: free)) {
+      if (run != null) {
+        MobileTelemetry.events.emit(
+          TelemetryEvent.booster_used,
+          {
+            'booster_type': booster.name,
+            'source': before > _game.coins
+                ? 'local_coins'
+                : 'inventory_or_free',
+          },
+          occurrence: '${run.runId}:${run.boosterUses}:${booster.name}',
+        );
+      }
+    } else if (mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Booster unavailable')));
@@ -1251,6 +1333,28 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
   }
 
+  Future<void> _accountPreferences() async {
+    final save = widget.saves, reset = widget.onAccountReset;
+    if (save == null || reset == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AccountPreferences(
+          account: AccountLifecycle(save, widget.device),
+          gamesCode: _platform.serverCode,
+          openAdPrivacy: widget.monetization?.ads.privacySettings,
+          onReset: () {
+            unawaited(
+              _reminders
+                  .replaceRetentionReminders([])
+                  .catchError((Object _) {}),
+            );
+            reset();
+          },
+        ),
+      ),
+    );
+  }
+
   void _settings() {
     unawaited(
       showDialog<void>(
@@ -1339,6 +1443,14 @@ class _GameplayScreenState extends State<GameplayScreen>
                         unawaited(_profile());
                       },
                       child: const Text('Player profile'),
+                    ),
+                  if (widget.saves != null && widget.onAccountReset != null)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        unawaited(_accountPreferences());
+                      },
+                      child: const Text('Account & Preferences'),
                     ),
                   if (_preparing || _game.result != null)
                     TextButton(

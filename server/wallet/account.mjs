@@ -1,0 +1,110 @@
+import { createHash } from 'node:crypto';
+import { FieldPath } from 'firebase-admin/firestore';
+import { SettlementError } from './ledger.mjs';
+
+export const deletionRef = (db, uid) => db.collection('deletedAccounts').doc(uid);
+const digest = value => createHash('sha256').update(value).digest('hex');
+const ledgerDoc = (db, key) => db.collection('phase6Ledger').doc(digest(key));
+
+export async function assertActive(transaction, db, uid) {
+  if ((await transaction.get(deletionRef(db, uid))).exists) {
+    throw new SettlementError(410, 'account closed');
+  }
+}
+
+function receipt(db, proof) {
+  if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) {
+    throw new SettlementError(400, 'invalid deletion receipt');
+  }
+  return db.collection('accountDeletionReceipts').doc(digest(proof));
+}
+
+export async function beginDeletion(db, user, proof, now = Date.now()) {
+  const {uid, auth_time: authenticated, firebase} = user;
+  // Anonymous accounts have no provider credential to reauthenticate with.
+  const unlinkedAnonymous = firebase?.sign_in_provider === 'anonymous' &&
+    Object.keys(firebase.identities ?? {}).length === 0;
+  if (!unlinkedAnonymous &&
+      (!Number.isSafeInteger(authenticated) || Math.abs(now / 1000 - authenticated) > 300)) {
+    throw new SettlementError(403, 'recent authentication required');
+  }
+  const ref = receipt(db, proof), closed = deletionRef(db, uid);
+  await db.runTransaction(async tx => {
+    const [existing, previous] = await Promise.all([tx.get(ref), tx.get(closed)]);
+    if (existing.exists && existing.get('uid') !== uid ||
+        previous.exists && previous.get('receipt') !== ref.id) {
+      throw new SettlementError(409, 'deletion already requested');
+    }
+    if (!existing.exists) {
+      tx.create(ref, { uid, state: 'pending' });
+      tx.create(closed, { receipt: ref.id, requestedAt: now });
+    }
+  });
+}
+
+async function clearLedgerPersonalData(db, uid) {
+  const ledger = db.collection('phase6Ledger');
+  // The original schema hashes paths. Invitations still hold an owner and can
+  // be used to find legacy public challenges without publishing a UID.
+  let cursor;
+  for (;;) {
+    let query = ledger.where('uid', '==', uid).orderBy(FieldPath.documentId()).limit(100);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    for (const entry of page.docs) {
+      const data = entry.data();
+      if (typeof data.created === 'number' && typeof data.expires === 'number') {
+        // Keep the invite as a disabled fraud record. It also enables retries.
+        await entry.ref.update({ disabled: true });
+      } else if (data.placement && data.device && data.issued) {
+        await entry.ref.delete();
+      }
+    }
+    cursor = page.docs.at(-1);
+  }
+  cursor = undefined;
+  for (;;) {
+    let query = ledger.orderBy(FieldPath.documentId()).limit(100);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    for (const entry of page.docs) {
+      const row = entry.data();
+      if (row.payload?.token && row.payload?.config) {
+        const invite = await ledgerDoc(db, 'invite:' + row.payload.token).get();
+        if (invite.get('uid') === uid) await entry.ref.delete();
+      } else if (row.players?.some?.(player => player.uid === uid) ||
+                 row.uids?.includes?.(uid)) {
+        // Do not overwrite concurrent changes from other players.
+        await db.runTransaction(async tx => {
+          const current = (await tx.get(entry.ref)).data();
+          if (current?.players) tx.update(entry.ref, {
+            players: current.players.filter(player => player.uid !== uid),
+          });
+          if (current?.uids) tx.update(entry.ref, {
+            uids: current.uids.filter(friend => friend !== uid),
+          });
+        });
+      }
+    }
+    cursor = page.docs.at(-1);
+  }
+  await Promise.all(['best:', 'friends:', 'seasonalTitles:', 'loginCursor:'].map(
+    prefix => ledgerDoc(db, prefix + uid).delete(),
+  ));
+}
+
+export async function finishDeletion(db, auth, proof) {
+  const ref = receipt(db, proof);
+  const job = (await ref.get()).data();
+  if (!job) throw new SettlementError(404, 'deletion request unavailable');
+  if (job.state === 'complete') return { deleted: true };
+  const uid = job.uid;
+  await clearLedgerPersonalData(db, uid);
+  await db.collection('phase5Progress').doc(uid).delete();
+  try { await auth.deleteUser(uid); }
+  catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
+  await ref.update({ state: 'complete' });
+  return { deleted: true };
+}

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../../data/local/save_session.dart';
 import '../../data/models/mflip_save_data.dart';
 import '../../engine/retention/retention_rules.dart';
+import '../device_platform.dart';
+import '../telemetry.dart';
 import 'admob_service.dart';
 import 'contracts.dart';
 import 'wallet_client.dart';
@@ -19,8 +21,10 @@ final class MonetizationSession {
     required this.ads,
     required this.wallet,
     required this.catalog,
+    this.platform = DevicePlatform.other,
   });
   final SaveSession saves;
+  final DevicePlatform platform;
   final AdMobService ads;
   final WalletGateway? wallet;
   final PurchaseCatalog? catalog;
@@ -33,7 +37,7 @@ final class MonetizationSession {
   bool _busy = false;
   bool get supportsVerifiedAds =>
       wallet != null && ads.verifiedRewardUnit != null;
-  String? get uid => saves.identity?.uid;
+  String? get uid => saves.deletionPending ? null : saves.identity?.uid;
 
   Future<void> refresh() async {
     final owner = uid;
@@ -74,8 +78,23 @@ final class MonetizationSession {
       await saves.persist();
       if (saves.localError.value) return 'Local save unavailable';
       try {
-        authoritative.value = await gateway.action(owner, action, id);
+        final next = await gateway.action(owner, action, id);
         if (uid != owner) return 'Wallet action pending';
+        if ((authoritative.value?.revision ?? -1) <= next.revision) {
+          authoritative.value = next;
+        }
+        final delta = next.coinDelta ?? 0;
+        if (delta != 0) {
+          MobileTelemetry.events.emit(
+            delta > 0 ? TelemetryEvent.coin_source : TelemetryEvent.coin_sink,
+            {
+              'amount': delta.abs(),
+              'source': action.name,
+              'balance_after': next.paidCoins + next.promoCoins,
+            },
+            occurrence: id,
+          );
+        }
         final booster = switch (action) {
           WalletAction.takeFlash => Booster.flash,
           WalletAction.takeMagnet => Booster.magnet,
@@ -225,6 +244,12 @@ final class MonetizationSession {
     }
     saves.transactions.remove('reward');
     await saves.persist();
+    if (status == RewardState.settled && !saves.localError.value) {
+      MobileTelemetry.events.emit(TelemetryEvent.ad_rewarded_completed, {
+        'placement': pending['placement'] as String,
+        'platform': platform.name,
+      }, occurrence: pending['id'] as String);
+    }
     await refresh();
     return status == RewardState.settled
         ? 'Reward verified'

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { ledgerStore } from './store.mjs';
+import { assertActive, beginDeletion, finishDeletion } from './account.mjs';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -20,8 +21,7 @@ if (!local && !hostedQa) throw new Error('Use local Firebase emulators or an exp
 initializeApp({ projectId: project });
 const db = getFirestore();
 const store = ledgerStore(db);
-const ledger = new Ledger(store);
-const competition = new Competition(store, ledger);
+const deletions = local && env.MFLIP_ENABLE_DELETION_QA === 'true';
 const units = new Map((env.MFLIP_QA_SSV_UNITS ?? '').split(',').filter(
   (unit) => /^ca-app-pub-\d{16}\/\d{10}$/.test(unit),
 ).map((unit) => [unit.split('/').at(-1), unit]));
@@ -71,7 +71,7 @@ const server = createServer(async (req, res) => {
         return reply(res, 200, { verified: true, settled: false });
       }
       if (!unit || grant.consoleProbe) throw new SettlementError(403, 'unapproved ad unit');
-      const result = await ledger.reward({ ...grant, unit });
+      const result = await new Ledger(ledgerStore(db, grant.uid)).reward({ ...grant, unit });
       console.info('AdMob SSV', result.duplicate ? 'duplicate' : 'settled');
       return reply(res, 200, result);
     }
@@ -83,17 +83,27 @@ const server = createServer(async (req, res) => {
           if (error.code === 'auth/user-not-found') throw new SettlementError(404, 'unknown player');
           throw error;
         }
-        return reply(res, 200, await ledger.purchase(event));
+        return reply(res, 200, await new Ledger(ledgerStore(db, event.uid)).purchase(event));
       }
       return reply(res, 200, { ignored: true });
     }
     if (await serveChallenge(req, res, store)) return;
+    if (req.method === 'POST' && ['/account/delete', '/account/deletion-receipt'].includes(path)) {
+      if (!deletions) throw new SettlementError(404, 'route unavailable');
+      const data = parse(await body(req));
+      if (Object.keys(data).length !== 1) throw new SettlementError(400, 'invalid request');
+      if (path === '/account/delete') await beginDeletion(db, await user(req), data.proof);
+      return reply(res, 200, await finishDeletion(db, getAuth(), data.proof));
+    }
     const { uid } = await user(req);
+    const ownerStore = ledgerStore(db, uid);
+    const ledger = new Ledger(ownerStore);
+    const competition = new Competition(ownerStore, ledger);
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
-    if (path === '/challenges') return reply(res, 201, await createChallenge(store, uid, data));
-    if (path === '/campaign-sync') return reply(res, 200, await syncCampaign(db, uid, data));
+    if (path === '/challenges') return reply(res, 201, await createChallenge(ownerStore, uid, data));
+    if (path === '/campaign-sync') return reply(res, 200, await syncCampaign(db, uid, data, assertActive));
     if (['/retention-status', '/daily-start', '/daily-submit', '/leaderboard'].includes(path)) {
       if (!local || env.MFLIP_ENABLE_RETENTION_QA !== 'true') throw new SettlementError(404, 'route unavailable');
       const result = path === '/retention-status' ? await competition.status(uid)

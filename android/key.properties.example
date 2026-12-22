@@ -1,0 +1,6 @@
+# Copy to android/key.properties outside version control.
+# Use the existing upload key. Set a path relative to android/ or an absolute path.
+storeFile=
+storePassword=
+keyAlias=
+keyPassword=

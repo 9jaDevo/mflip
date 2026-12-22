@@ -12,10 +12,15 @@ import 'services/monetization/admob_service.dart';
 import 'services/monetization/monetization_session.dart';
 import 'services/monetization/revenuecat_catalog.dart';
 import 'services/monetization/wallet_client.dart';
+import 'services/telemetry.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final device = await DevicePlatform.detect();
+  await _startSession(device);
+}
+
+Future<void> _startSession(DevicePlatform device) async {
   final saves = await SaveSession.open();
   const useAds = bool.fromEnvironment('MFLIP_QA_ADS');
   const endpoint = String.fromEnvironment('MFLIP_QA_WALLET_URL');
@@ -27,6 +32,7 @@ Future<void> main() async {
     final uri = FirebaseWalletClient.qaEndpoint(endpoint);
     monetization = MonetizationSession(
       saves,
+      platform: device,
       ads: AdMobService(
         enabled: useAds && device != DevicePlatform.pc,
         ios: defaultTargetPlatform == TargetPlatform.iOS,
@@ -39,7 +45,13 @@ Future<void> main() async {
   }
   runApp(
     ProviderScope(
-      child: MFlipApp(saves: saves, monetization: monetization, device: device),
+      key: ObjectKey(saves),
+      child: MFlipApp(
+        saves: saves,
+        monetization: monetization,
+        device: device,
+        onAccountReset: () => unawaited(_startSession(device)),
+      ),
     ),
   );
   unawaited(saves.persist());
@@ -53,6 +65,7 @@ Future<void> _connect(
 ) async {
   try {
     saves.cloud = await configureFirebase(device: device);
+    await MobileTelemetry.configure(device);
     await saves.sync();
     await monetization?.refresh();
     await monetization?.recoverAction();

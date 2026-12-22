@@ -96,12 +96,13 @@ function merge(a, b) {
   };
 }
 
-export async function syncCampaign(db, uid, request) {
+export async function syncCampaign(db, uid, request, guard) {
   object(request, ['schemaVersion', 'progression']);
   requireValid(request.schemaVersion === 1);
   const incoming = campaign(request.progression);
   const ref = db.collection('phase5Progress').doc(uid);
   return db.runTransaction(async (transaction) => {
+    if (guard) await guard(transaction, db, uid);
     const remote = (await transaction.get(ref)).data();
     let progression = incoming;
     if (remote !== undefined) {
