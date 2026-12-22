@@ -157,6 +157,15 @@ final class FirebaseWalletClient
     return ReceiptState.values.byName(result['state'] as String);
   }
 
+  Future<String> createChallenge(String uid, Json data) async {
+    final result = await _request(uid, '/challenges', data);
+    final id = result['id'] as String;
+    if (!RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(id)) {
+      throw const FormatException('Invalid challenge ID');
+    }
+    return 'https://play.mflipgame.com/c/$id';
+  }
+
   FirebaseWalletClient(this.endpoint);
   final Uri endpoint;
   static Uri? qaEndpoint(String config) {

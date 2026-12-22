@@ -69,5 +69,24 @@ jobs:
       - name: npm ci
         run: npm ci
 
-      - name: npm test
-        run: npm test
+      - name: Set up Java for the Firestore emulator
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: npm test with isolated Firestore referral settlement
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8917
+          MFLIP_REFERRAL_EMULATOR: '1'
+        run: |
+          jar="$RUNNER_TEMP/firestore.jar"
+          curl --fail --silent --show-error --retry 3 -o "$jar" \
+            https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.23.0.jar
+          echo "05fc86a1b77fd2c2cb145b54a23755a48fdd990699aff2916b8d560bff55867a  $jar" | sha256sum --check
+          java -jar "$jar" --host 127.0.0.1 --port 8917 --rules ../../firestore.rules &
+          emulator=$!
+          trap 'kill "$emulator" 2>/dev/null || true' EXIT
+          curl --silent --show-error --retry 30 --retry-delay 1 --retry-connrefused \
+            "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
+          npm test

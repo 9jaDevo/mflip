@@ -22,6 +22,8 @@ dependencies:
   audioplayers: ^6.7.1
 
   # Flutter feature UI & state (lib/features/)
+  web: ^1.1.1
+  url_launcher: ^6.3.2
   flutter_riverpod: ^3.3.2
 
   # Persistence & sync (lib/data/)

@@ -551,6 +551,7 @@ void main() {
     expect(find.text('Vault cleared'), findsOneWidget);
     expect(find.textContaining('Time +'), findsNothing);
     expect(find.text('Coins +100'), findsOneWidget);
+    expect(find.text('Challenge Friends'), findsOneWidget);
     expect(game.coins, 600);
     final oldVault = game.vaults.first;
     await tester.tap(find.text('Retry'));

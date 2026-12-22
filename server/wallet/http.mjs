@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+import { ledgerStore } from './store.mjs';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -7,6 +7,9 @@ import { Ledger, SettlementError } from './ledger.mjs';
 import { syncCampaign } from './campaign.mjs';
 import { Competition } from './competition.mjs';
 import { admobEvent, revenueCatEvent } from './providers.mjs';
+
+import { createChallenge } from './challenge.mjs';
+import { serveChallenge } from './challenge_host.mjs';
 
 const env = process.env;
 const project = env.GCLOUD_PROJECT ?? 'demo-mflip-phase5b';
@@ -16,18 +19,7 @@ const hostedQa = env.MFLIP_ENABLE_ISOLATED_QA === 'true' && project === env.MFLI
 if (!local && !hostedQa) throw new Error('Use local Firebase emulators or an explicitly configured isolated QA project');
 initializeApp({ projectId: project });
 const db = getFirestore();
-const store = {
-  run: (fn) => db.runTransaction(async (transaction) => {
-    const ref = (key) => db.collection('phase6Ledger').doc(createHash('sha256').update(key).digest('hex'));
-    const writes = new Map();
-    const result = await fn({
-      get: async (key) => (await transaction.get(ref(key))).data(),
-      set: (key, value) => writes.set(key, value),
-    });
-    for (const [key, value] of writes) transaction.set(ref(key), value);
-    return result;
-  }),
-};
+const store = ledgerStore(db);
 const ledger = new Ledger(store);
 const competition = new Competition(store, ledger);
 const units = new Map((env.MFLIP_QA_SSV_UNITS ?? '').split(',').filter(
@@ -95,10 +87,12 @@ const server = createServer(async (req, res) => {
       }
       return reply(res, 200, { ignored: true });
     }
+    if (await serveChallenge(req, res, store)) return;
     const { uid } = await user(req);
     if (path === '/wallet' && req.method === 'GET') return reply(res, 200, await ledger.wallet(uid));
     if (req.method !== 'POST') throw new SettlementError(404, 'route unavailable');
     const data = parse(await body(req));
+    if (path === '/challenges') return reply(res, 201, await createChallenge(store, uid, data));
     if (path === '/campaign-sync') return reply(res, 200, await syncCampaign(db, uid, data));
     if (['/retention-status', '/daily-start', '/daily-submit', '/leaderboard'].includes(path)) {
       if (!local || env.MFLIP_ENABLE_RETENTION_QA !== 'true') throw new SettlementError(404, 'route unavailable');

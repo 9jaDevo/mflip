@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>mFlip • Vault Challenge</title>
+<!--CHALLENGE-->
+<style>body{background:#160f19;color:#ffe1a4;font:600 20px system-ui;margin:0}#loading{display:grid;place-items:center;height:100dvh}</style>
+</head>
+<body>
+<div id="loading">mFlip · Opening the vault…</div>
+<script>
+window.addEventListener('flutter-first-frame',()=>document.getElementById('loading')?.remove());
+setTimeout(()=>{const label=document.getElementById('loading');if(label)label.textContent='Could not open the vault. Check your connection and reload.'},15000);
+</script>
+<script src="flutter_bootstrap.js" async></script>
+</body></html>

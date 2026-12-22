@@ -76,6 +76,47 @@ export class Ledger {
     this.clock = clock;
     this.roll = roll;
   }
+  // Internal only. No HTTP writer for either proof. A future trusted verifier
+  // must bind the first install to a stable device and provider identity.
+  async settleReferral(uid, token) {
+    requireCondition(typeof uid === 'string' && uid.length > 0 &&
+      typeof token === 'string' && /^[A-Za-z0-9_-]{32}$/.test(token), 400, 'invalid referral');
+    return this.store.run(async tx => {
+      const invite = await tx.get('invite:' + token);
+      const now = this.clock();
+      requireCondition(invite && invite.uid !== uid, 403, 'invalid invite');
+      const previous = await tx.get('referred:' + uid);
+      if (previous) {
+        requireCondition(previous.token === token, 409, 'already referred');
+        return { duplicate:true };
+      }
+      const install = await tx.get('verifiedInstall:' + uid);
+      const clear = await tx.get('verifiedFirstClear:' + uid);
+      requireCondition(invite.expires > now && install?.token === token &&
+        install.uid === uid && install.firstInstall === true &&
+        install.device && install.identity && install.identity !== install.inviterIdentity &&
+        install.inviterIdentity && install.inviterUid === invite.uid &&
+        install.device !== install.inviterDevice && install.inviterDevice &&
+        clear?.uid === uid && clear.level === 1 && clear.verified === true &&
+        clear.installId && clear.installId === install.id &&
+        invite.created <= install.at && install.at <= clear.at && clear.at <= now,
+        403, 'verified install and first clear required');
+      const keys = ['refDevice:' + install.device, 'refIdentity:' + install.identity,
+        'refInstall:' + install.id];
+      for (const key of keys) requireCondition(!(await tx.get(key)), 409, 'referral used');
+      const receipt = { uid, token, inviter:invite.uid, at:now };
+      for (const id of [uid, invite.uid]) {
+        const wallet = await tx.get(walletKey(id)) ?? fresh();
+        creditEarnedCoins(wallet, 250);
+        addBooster(wallet, 'flash', 1);
+        wallet.revision++;
+        tx.set(walletKey(id), wallet);
+      }
+      for (const key of [...keys, 'referred:' + uid]) tx.set(key, receipt);
+      return { duplicate:false };
+    });
+  }
+
   async wallet(uid) {
     return this.store.run(async (tx) => {
       const now = this.clock();

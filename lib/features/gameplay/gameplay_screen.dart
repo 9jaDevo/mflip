@@ -22,6 +22,7 @@ import '../../services/monetization/monetization_session.dart';
 import '../../services/monetization/wallet_client.dart';
 import '../../services/notifications/native_reminders.dart';
 import '../../services/platform_games/platform_games.dart';
+import '../challenge/share_challenge.dart';
 import '../profile/achievement_tracker.dart';
 import '../profile/achievements.dart';
 import '../profile/achievements_screen.dart';
@@ -1856,6 +1857,16 @@ class _GameplayScreenState extends State<GameplayScreen>
     ],
   );
 
+  FirebaseWalletClient? get _challengeClient {
+    const url = String.fromEnvironment('MFLIP_CHALLENGE_URL');
+    final endpoint = FirebaseWalletClient.qaEndpoint(url);
+    if (endpoint != null && (endpoint.scheme == 'https' || kDebugMode)) {
+      return FirebaseWalletClient(endpoint);
+    }
+    final gateway = widget.monetization?.wallet;
+    return gateway is FirebaseWalletClient ? gateway : null;
+  }
+
   Widget _resultPanel(RunResult result) {
     final won = result.loss == null;
     final more = _daily == null && _levelIndex + 1 < _levels.length;
@@ -1988,6 +1999,17 @@ class _GameplayScreenState extends State<GameplayScreen>
           alignment: WrapAlignment.center,
           spacing: 8,
           children: [
+            if (won &&
+                _daily == null &&
+                (_game.newHighScore || _game.run!.level.isBoss))
+              ShareChallenge(
+                key: ObjectKey(_game.run!),
+                run: _game.run!,
+                points: result.pairPoints,
+                name: widget.saves?.displayName ?? 'VaultHunter',
+                uid: widget.saves?.identity?.uid,
+                client: _challengeClient,
+              ),
             if (widget.monetization?.supportsVerifiedAds == true &&
                 !_rewardBusy) ...[
               if (!won &&

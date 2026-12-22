@@ -87,6 +87,7 @@ class MFlipGame extends FlameGame {
   StageTheme stageTheme = StageTheme.sunlitCrypt;
   double _shieldEffect = 0;
   bool cobaltUnlocked = false;
+  bool newHighScore = false;
   void Function(int mismatchCount)? onReconciled;
   final _swapArc = Vector2.zero();
   double _gridLeft = 0, _gridTop = 0, _stride = 0;
@@ -198,6 +199,7 @@ class MFlipGame extends FlameGame {
     _shieldEffect = 0;
     _goldEffect = 0;
     _goldGranted = 0;
+    newHighScore = false;
     doubleEligibleCoins = 0;
     for (final vault in _vaults) {
       vault.releaseVisuals();
@@ -538,6 +540,8 @@ class MFlipGame extends FlameGame {
         case LevelWon(:final stars, :final score):
           final moves = run.movesRemaining * 75;
           final time = (run.timeRemaining?.inSeconds ?? 0) * 10;
+          final records = run.ranked ? progress.ranked : progress.unranked;
+          newHighScore = score > (records[run.level.levelId]?.bestScore ?? 0);
           final first = progress.stars(run.level.levelId) == 0;
           final award = run.level.levelId == 100
               ? 0
