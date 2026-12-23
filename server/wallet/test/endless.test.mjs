@@ -1,3 +1,4 @@
+import { advanceActivity, publicStats } from '../legacy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -53,10 +54,16 @@ if (process.env.MFLIP_REFERRAL_EMULATOR === '1') {
       await assert.rejects(sync(upload(3,{22:score()})),{status:400});
       const mobile=upload(3,{21:score(3,false)});
       const pc=upload(3,{21:score(1),22:score(),23:score()},[23]);
+      pc.progression.perfectLevels=[22,22];
+      pc.progression.activity=22;
+      await assert.rejects(sync({...mobile,progression:{...mobile.progression,perfectLevels:[21]}}),{status:400});
+      await assert.rejects(sync({...mobile,progression:{...mobile.progression,legacyStats:{daily:365}}}),{status:400});
       await Promise.all([sync(mobile),sync(pc)]);
       const snapshot=await sync({schemaVersion:2,after:0});
       assert.equal(snapshot.highest,24);
       const last=snapshot.pages.at(-1).page;
+      assert.equal(snapshot.legacyStats.days,1);
+      assert.deepEqual(last.perfectLevels,[22]);
       assert.equal(last.generated[21].stars,1);
       assert.equal(last.generated[21].unrankedResult.stars,3);
       assert.deepEqual(last.claimedMilestoneChests,[23]);
@@ -88,7 +95,27 @@ if (process.env.MFLIP_REFERRAL_EMULATOR === '1') {
         await assert.rejects(sync({schemaVersion:2,...bad}),{status:400});
       }
       await db.recursiveDelete(root);
+      assert.equal((await root.collection('legacy').get()).size,0);
       assert.equal((await root.collection('chapters').get()).size,0);
     } finally {await deleteApp(app);}
   });
 }
+
+test('UTC activity, verified Daily deduplication, expiry and permanent dated bests',()=>{
+  const day=86400000;
+  let stats;
+  for(let i=1;i<=365;i++){
+    const now=(21000+i)*day;
+    stats=advanceActivity(stats,now,true);
+    assert.deepEqual(advanceActivity(stats,now+1,true),stats);
+    assert.deepEqual(advanceActivity(stats,now-day,true),stats);
+    assert.equal(stats.days,i);
+    assert.equal(stats.daily,i);
+    for(const n of [14,30,90,365])assert.equal(stats['days'+n],i>=n?21000+n:undefined);
+    for(const n of [30,100,200,365])assert.equal(stats['daily'+n],i>=n?21000+n:undefined);
+  }
+  const after=advanceActivity(stats,21367*day);
+  assert.equal(after.streak,1);
+  assert.equal(after.days,365);
+  assert.deepEqual(publicStats(after),publicStats(stats));
+});

@@ -1,3 +1,4 @@
+import '../campaign/level_generator.dart';
 import '../models/game_events.dart';
 import '../models/level_config.dart';
 import '../retention/retention_rules.dart';
@@ -32,10 +33,11 @@ final class SessionProgress {
       _max(_ranked[id]?.stars ?? 0, _v2[id]?.stars ?? 0);
   // The only open-ended perfect-clear threshold is Golden Touch.
   // Retain the first twenty individually and stop after three later examples.
+  final _laterThreeStars = <int>{};
   Set<int> get perfectEvidence => {
     for (var id = 1; id <= 20; id++)
       if (qualifiedStars(id) == 3) id,
-    ..._v2.keys.where((id) => id > 20 && qualifiedStars(id) == 3).take(3),
+    ..._laterThreeStars,
   };
   static int _max(int a, int b) => a > b ? a : b;
   Set<int> get completed => {
@@ -46,11 +48,70 @@ final class SessionProgress {
   };
   (int, int, int) get campaignStamp =>
       (_revision, _claims.length, _achievements.length);
+  int _legacyPairs = 0, _legacyBosses = 0;
+  int get legacyPairs => _legacyPairs;
+  int get legacyBosses => _legacyBosses;
+  final _perfectLevels = <int>{};
+  Set<int> get perfectLevels => Set.unmodifiable(_perfectLevels);
+  final _legacyStats = <String, int>{};
+  Map<String, int> get legacyStats => Map.unmodifiable(_legacyStats);
+  int? _recentClear;
+  int? get recentClear => _recentClear;
+  void recordPerfect(int id) {
+    if (_perfectLevels.length < 100 &&
+        qualifiedStars(id) > 0 &&
+        _perfectLevels.add(id)) {
+      _revision++;
+    }
+  }
+
+  void mergeLegacyStats(Map<String, int> stats) {
+    for (final entry in stats.entries) {
+      if (entry.value > (_legacyStats[entry.key] ?? 0)) {
+        _legacyStats[entry.key] = entry.value;
+        _revision++;
+      }
+    }
+  }
+
+  // Historical v1 boards take precedence over later v2 replays.
+  static const _originalPairs = [
+    3,
+    4,
+    6,
+    8,
+    8,
+    10,
+    10,
+    10,
+    10,
+    12,
+    12,
+    12,
+    12,
+    12,
+    12,
+    12,
+    12,
+    12,
+    12,
+    12,
+  ];
+  int _pairCount(int id) => _ranked.containsKey(id) || _assist.containsKey(id)
+      ? _originalPairs[id - 1]
+      : LevelGenerator.campaignPairs(id);
   int _stars = 0, _cleared = 0;
   void _countChange(int id, int previous) {
     final now = stars(id);
+    if (id > 20 && _laterThreeStars.length < 3 && qualifiedStars(id) == 3) {
+      _laterThreeStars.add(id);
+    }
     _stars += now - previous;
-    if (previous == 0 && now > 0) _cleared++;
+    if (previous == 0 && now > 0) {
+      _cleared++;
+      _legacyPairs += _pairCount(id);
+      if (id % 5 == 0) _legacyBosses++;
+    }
   }
 
   int get lifetimeStars => _stars;
@@ -220,6 +281,8 @@ final class SessionProgress {
   }
 
   void mergeCampaign({
+    Set<int> perfectLevels = const {},
+    Map<String, int> legacyStats = const {},
     required int highest,
     Map<int, LevelRecord> standardV2 = const {},
     Map<int, LevelRecord> assistedV2 = const {},
@@ -233,7 +296,9 @@ final class SessionProgress {
         final merged = best(dest[e.key], e.value);
         if (merged != dest[e.key]) {
           final previous = stars(e.key);
+          final oldPairs = previous > 0 && e.key <= 20 ? _pairCount(e.key) : 0;
           dest[e.key] = merged;
+          if (oldPairs > 0) _legacyPairs += _pairCount(e.key) - oldPairs;
           _countChange(e.key, previous);
           _revision++;
           _track(_changedLevels, e.key);
@@ -245,6 +310,8 @@ final class SessionProgress {
     combine(_v2Assist, assistedV2);
     combine(_ranked, ranked);
     combine(_assist, unranked);
+    perfectLevels.forEach(recordPerfect);
+    mergeLegacyStats(legacyStats);
     if (highest > _highest) {
       _highest = highest;
       _revision++;
@@ -380,6 +447,7 @@ final class SessionProgress {
       ranked: ranked,
     ));
     _countChange(id, previous);
+    if (previous == 0) _recentClear = id;
     if (id == current && id < LevelConfig.maxId) _highest++;
     if (!ranked) {
       winStreakCount = 0;

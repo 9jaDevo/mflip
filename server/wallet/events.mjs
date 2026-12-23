@@ -1,3 +1,4 @@
+import { advanceActivity, legacyRef } from './legacy.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { assertActive, deletionRef } from './account.mjs';
@@ -51,7 +52,9 @@ export async function recordRank(db,tx,evidence){
   check(evidence.mode==='daily' && evidence.rules===1,'unknown verified replay rules');
   const periods=['weekly-'+week(evidence.verifiedAt),'monthly-'+date(evidence.verifiedAt).slice(0,7),'all-time'];
   const refs=periods.map(period=>rankCollection(db,period).doc(evidence.uid));
-  const before=await tx.getAll(...refs);
+  const activity=legacyRef(db,evidence.uid);
+  const [prior,...before]=await tx.getAll(activity,...refs);
+  tx.set(activity,advanceActivity(prior.data(),evidence.verifiedAt,true));
   for(const doc of before){
     const prior=doc.data();
     const best=prior?.score!=null && byScore(prior,evidence)<=0 ? prior:evidence;

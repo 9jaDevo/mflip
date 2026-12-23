@@ -48,6 +48,27 @@ final class LevelGenerator {
     return id % 5 == 0 ? (band.$4, band.$5) : (band.$2, band.$3);
   }
 
+  static int campaignPairs(int id) {
+    final seed = id == 1 ? 41 : SeededRandom(id + 1000003).nextInt(2147483646);
+    return _slots(id, SeededRandom(seed + 2077), 0) ~/ 2;
+  }
+
+  static int _slots(int id, SeededRandom random, int bias) {
+    final (low, high) = bounds(id);
+    final intro = id <= 20 ? _intro[id - 1] : null;
+    final slots =
+        ((intro?.$1 ??
+                    (id % 5 == 1
+                        ? low
+                        : id == 105
+                        ? 20
+                        : low + 2 * random.nextInt(1 + (high - low) ~/ 2))) +
+                2 * bias)
+            .clamp(low, high);
+
+    return slots;
+  }
+
   static Difficulty difficulty(int id) => switch (id % 10) {
     0 => Difficulty.guardian,
     5 => Difficulty.challenging,
@@ -70,21 +91,13 @@ final class LevelGenerator {
     RangeError.checkValueInInterval(id, 1, LevelConfig.maxId);
     final seed = id == 1 ? 41 : SeededRandom(id + 1000003).nextInt(2147483646);
     final random = SeededRandom(seed + 2077);
-    final (low, high) = bounds(id);
+
     final intro = id <= 20 ? _intro[id - 1] : null;
     final wave = difficulty(id);
     final easy = wave == Difficulty.easy;
     final boss = id % 5 == 0 ? BossDefinition.values[(id ~/ 5 - 1) % 4] : null;
     final bias = (practiceBias ?? 0).clamp(-1, 1);
-    final slots =
-        ((intro?.$1 ??
-                    (id % 5 == 1
-                        ? low
-                        : id == 105
-                        ? 20
-                        : low + 2 * random.nextInt(1 + (high - low) ~/ 2))) +
-                2 * bias)
-            .clamp(low, high);
+    final slots = _slots(id, random, bias);
     final cols = slots == 6
         ? 3
         : slots <= 16

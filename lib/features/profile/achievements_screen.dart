@@ -67,19 +67,19 @@ class ScoreBar extends StatelessWidget {
                       fontSize: 29,
                     ),
                   ),
-                  const TextSpan(text: ' / 1,090'),
+                  const TextSpan(text: ' / 2,165'),
                 ],
               ),
             ),
             Text(
-              '${ids.length} / 28 earned',
+              '${ids.length} / 52 earned',
               style: const TextStyle(color: jade),
             ),
           ],
         ),
         const SizedBox(height: 5),
         LinearProgressIndicator(
-          value: score / 1090,
+          value: score / 2165,
           minHeight: 6,
           color: jade,
           backgroundColor: Colors.white12,
@@ -92,19 +92,26 @@ class ScoreBar extends StatelessWidget {
 
 class AchievementsScreen extends StatefulWidget {
   const AchievementsScreen(this.items, {super.key, this.onShare});
-  final ValueChanged<Achievement>? onShare;
+  final ValueChanged<VaultBadge>? onShare;
   final List<AchievementProgress> items;
   @override
   State<AchievementsScreen> createState() => _AchievementsScreenState();
 }
 
 class _AchievementsScreenState extends State<AchievementsScreen> {
+  bool legacy = false;
   AchievementRarity rarity = AchievementRarity.bronze;
   @override
   Widget build(BuildContext context) {
     final group = widget.items
-        .where((p) => p.achievement.rarity == rarity)
+        .where(
+          (p) =>
+              p.achievement.rarity == rarity &&
+              (p.achievement is Legacy) == legacy,
+        )
         .toList();
+    final upcoming = group.where((p) => !p.unlocked && p.target > 1).toList()
+      ..sort((a, b) => (b.current * a.target).compareTo(a.current * b.target));
     return Scaffold(
       backgroundColor: night,
       appBar: AppBar(
@@ -123,10 +130,37 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
           child: DesktopPanel(
             designWidth: 910,
             child: ListView(
-              key: ValueKey(rarity),
+              key: ValueKey((rarity, legacy)),
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 30),
               children: [
                 ScoreBar(widget.items),
+                if (widget.items.any((p) => p.achievement is Legacy)) ...[
+                  const SizedBox(height: 14),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      selectedBackgroundColor: sun,
+                      selectedForegroundColor: night,
+                      foregroundColor: sun,
+                      side: BorderSide(color: sun.withAlpha(120)),
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: false,
+                        label: Text('Core'),
+                        icon: Icon(Icons.shield_outlined),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text('Legacy'),
+                        icon: Icon(Icons.workspace_premium_outlined),
+                      ),
+                    ],
+                    selected: {legacy},
+                    onSelectionChanged: (v) =>
+                        setState(() => legacy = v.single),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 6,
@@ -159,6 +193,17 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                     style: TextStyle(color: rarity.metal),
                   ),
                 ),
+                if (legacy && upcoming.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Next milestone · ${upcoming.first.name}   ${upcoming.first.current} / ${upcoming.first.target}',
+                      style: const TextStyle(
+                        color: jade,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
                 LayoutBuilder(
                   builder: (context, box) {
                     final width = box.maxWidth >= 630
@@ -177,9 +222,67 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                                   : const Color(0xff918ba4),
                               child: Row(
                                 children: [
-                                  VaultArt.badge(
-                                    p,
-                                    size: width < 310 ? 55 : 74,
+                                  IconButton(
+                                    tooltip: 'Inspect ${p.name}',
+                                    onPressed: () => showDialog<void>(
+                                      context: context,
+                                      builder: (context) => AlertDialog(
+                                        backgroundColor: night,
+                                        content: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            VaultArt.badge(p, size: 154),
+                                            Text(
+                                              p.name,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontFamily: 'serif',
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 24,
+                                                color: rarity.metal,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${rarity.label} · ${rarity.points} points',
+                                              style: const TextStyle(
+                                                color: jade,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              p.description ??
+                                                  'Hidden until earned',
+                                              textAlign: TextAlign.center,
+                                            ),
+                                            Text(
+                                              p.unlocked
+                                                  ? 'Earned'
+                                                  : '${p.current} / ${p.target}',
+                                              style: const TextStyle(
+                                                color: sun,
+                                              ),
+                                            ),
+                                            if (p.earnedDate case final date?)
+                                              Text(
+                                                MaterialLocalizations.of(
+                                                  context,
+                                                ).formatMediumDate(date),
+                                              ),
+                                          ],
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(context),
+                                            child: const Text('Close'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    icon: VaultArt.badge(
+                                      p,
+                                      size: width < 310 ? 55 : 74,
+                                    ),
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -266,15 +369,15 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
 /// Only fresh local unlock events enter this queue. Never replay the save.
 class UnlockNotice extends StatefulWidget {
   const UnlockNotice(this.pending, {super.key, this.onShare});
-  final ValueChanged<Achievement>? onShare;
-  final List<Achievement> pending;
+  final ValueChanged<VaultBadge>? onShare;
+  final List<VaultBadge> pending;
   @override
   State<UnlockNotice> createState() => _UnlockNoticeState();
 }
 
 class _UnlockNoticeState extends State<UnlockNotice> {
   Timer? timer;
-  Achievement? item;
+  VaultBadge? item;
   @override
   void initState() {
     super.initState();

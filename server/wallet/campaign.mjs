@@ -1,3 +1,4 @@
+import { advanceActivity, legacyRef, publicStats } from './legacy.mjs';
 import { generateLevel, maxLevel } from './level-generator.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { SettlementError } from './ledger.mjs';
@@ -125,7 +126,7 @@ export async function syncCampaign(db, uid, request, guard) {
 
 const empty = () => ({levels:{}, generated:{}, claimedMilestoneChests:[]});
 function validatePage(p, chapter) {
-  object(p, [...fields, 'campaignVersion','generated']);
+  object(p, [...fields, 'campaignVersion','generated','perfectLevels','activity']);
   requireValid(p.campaignVersion === 2);
   const highest = integer(p.highestUnlockedLevel, 1, maxLevel);
   const page = empty();
@@ -152,6 +153,13 @@ function validatePage(p, chapter) {
       page[key][id] = normalized;
     }
   }
+  const qualifies = id => Number.isInteger(id) && (page.generated[id] || page.levels[id]);
+  if (p.activity !== undefined) requireValid(qualifies(p.activity));
+  if (p.perfectLevels !== undefined) {
+    requireValid(Array.isArray(p.perfectLevels) && p.perfectLevels.length<=10 &&
+      p.perfectLevels.every(id => qualifies(id) && (page.generated[id]?.ranked || page.levels[id]?.ranked)));
+    page.perfectLevels = unique([],p.perfectLevels,ascending);
+  }
   const claims = p.claimedMilestoneChests;
   requireValid(Array.isArray(claims) && claims.length<=3 && claims.every(id =>
     Number.isInteger(id) && [3,7,0].includes(id%10) && (page.levels[id] || page.generated[id])));
@@ -165,7 +173,8 @@ function validatePage(p, chapter) {
 function mergePages(a,b) {
   const wrap = levels => ({levels,highestUnlockedLevel:1,unlockedAchievements:[],claimedMilestoneChests:[]});
   const combine = key => merge(wrap(a[key]),wrap(b[key])).levels;
-  return {levels:combine('levels'),generated:combine('generated'),
+  const perfectLevels=unique(a.perfectLevels??[],b.perfectLevels??[],ascending);
+  return {...(perfectLevels.length ? {perfectLevels}:{}),levels:combine('levels'),generated:combine('generated'),
     claimedMilestoneChests:unique(a.claimedMilestoneChests,b.claimedMilestoneChests,ascending)};
 }
 
@@ -192,7 +201,7 @@ async function syncPage(db, uid, request, guard) {
       object(item,['chapter','progression']);
       const n=integer(item.chapter,last+1,Math.ceil(maxLevel/10));
       last=n;
-      return {n,page:validatePage(item.progression,n),badges:item.progression.unlockedAchievements};
+      return {n,page:validatePage(item.progression,n),activity:item.progression.activity,badges:item.progression.unlockedAchievements.filter(id=>!id.startsWith("legacy_"))};
     });
   }
   const root = db.collection('phase5Progress').doc(uid);
@@ -205,7 +214,7 @@ async function syncPage(db, uid, request, guard) {
     if (!state) {
       requireValid(!data || data.schemaVersion===1);
       const original = data ? campaign(data.progression) : null;
-      state = {highest:1,revision:0,badges:original?.unlockedAchievements ?? []};
+      state = {highest:1,revision:0,badges:(original?.unlockedAchievements ?? []).filter(id=>!id.startsWith("legacy_"))};
       for (const [id,row] of Object.entries(original?.levels ?? {})) {
         const chapter = Math.ceil(Number(id)/10);
         if (!imported.has(chapter)) imported.set(chapter,empty());
@@ -218,7 +227,8 @@ async function syncPage(db, uid, request, guard) {
     if (pull) {
       requireValid(data?.campaignV2 && request.after <= state.revision);
       const changes = await tx.get(pages.where('revision','>',request.after).orderBy('revision').limit(limit));
-      const result={schemaVersion:2,pages:[],...state};
+      const stats=(await tx.get(legacyRef(db,uid))).data();
+      const result={schemaVersion:2,pages:[],...state,legacyStats:publicStats(stats)};
       for(const doc of changes.docs){
         result.pages.push(doc.data());
         if(bytes(result)>budget){
@@ -232,9 +242,12 @@ async function syncPage(db, uid, request, guard) {
     }
     // All reads precede writes. Import and the whole ordered batch commit together.
     const stored = await tx.getAll(...incoming.map(({n})=>pages.doc(String(n))));
-    for(const [i,{n,page,badges}] of incoming.entries()){
+    let active=false;
+    for(const [i,{n,page,badges,activity}] of incoming.entries()){
       const before=stored[i].data()?.page;
-      const merged=mergePages(before ?? imported.get(n) ?? empty(),page);
+      const prior=before ?? imported.get(n) ?? empty();
+      if(activity && !prior.levels[activity] && !prior.generated[activity]) active=true;
+      const merged=mergePages(prior,page);
       for(const id of unique(Object.keys(merged.levels),Object.keys(merged.generated),ascending)){
         requireValid(Number(id)<=state.highest);
         state.highest=Math.max(state.highest,Math.min(maxLevel,Number(id)+1));
@@ -243,6 +256,12 @@ async function syncPage(db, uid, request, guard) {
       requireValid(state.badges.length<=128);
       if(!isDeepStrictEqual(before,merged) &&
         (Object.keys(merged.levels).length || Object.keys(merged.generated).length)) imported.set(n,merged);
+    }
+    if(active){
+      const ref=legacyRef(db,uid);
+      const prior=(await tx.get(ref)).data();
+      const stats=advanceActivity(prior,Date.now());
+      if(!isDeepStrictEqual(prior,stats)) tx.set(ref,stats);
     }
     for (const [chapter,page] of imported) {
       tx.set(pages.doc(String(chapter)),{chapter,page,revision:++state.revision});

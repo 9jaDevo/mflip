@@ -360,7 +360,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     if (mounted) setState(() => _gamingStatus = status);
   }
 
-  final _notices = <Achievement>[];
+  final _notices = <VaultBadge>[];
 
   void _invite() {
     final client = _challengeClient;
@@ -382,7 +382,7 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   bool _openingCard = false;
   Future<void> _card({
-    Achievement? badge,
+    VaultBadge? badge,
     SeasonalAward? award,
     RunResult? result,
   }) async {
@@ -711,6 +711,11 @@ class _GameplayScreenState extends State<GameplayScreen>
     _game.onChanged = _refresh;
     if (_retention) {
       _achievements?.evaluate();
+      _achievements?.evaluateLegacy();
+      _achievements?.onLegacy = (badge) {
+        _notices.add(badge);
+        _refresh();
+      };
       _achievements?.onUnlock = (a) {
         _notices.add(a);
         final created = widget.saves?.createdAt;
@@ -766,7 +771,14 @@ class _GameplayScreenState extends State<GameplayScreen>
     if (saves != null) {
       WidgetsBinding.instance.addObserver(this);
       _assist = saves.assist;
-      saves.onCampaignChanged = _refresh;
+      saves.onCampaignChanged = () {
+        final count = saves.progress.achievements.length;
+        _achievements?.evaluateLegacy(announce: !_home && _game.result != null);
+        if (saves.progress.achievements.length != count) {
+          unawaited(saves.persist());
+        }
+        _refresh();
+      };
       if (_retention) {
         _syncKeys();
         unawaited(
@@ -1002,6 +1014,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     widget.monetization?.applyKey = null;
     widget.monetization?.onCampaignCoinsEarned = null;
     _game.onCheckpoint = null;
+    _achievements?.onLegacy = null;
     _achievements?.onUnlock = null;
     _game.onAchievementEvent = null;
     _game.onChanged = null;
@@ -1359,6 +1372,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       saves.transactions.remove('dailySubmission');
       saves.transactions['dailyCrown'] = crown.date;
       await saves.persist();
+      unawaited(saves.sync(refresh: true));
       await widget.monetization?.refresh();
       unawaited(_refreshVerifiedAchievements());
       if (mounted) {

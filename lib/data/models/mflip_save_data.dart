@@ -55,6 +55,9 @@ DateTime? readUtc(Object? value) =>
 
 final class CampaignData {
   CampaignData({
+    Set<int> perfectLevels = const {},
+    Map<String, int> legacyStats = const {},
+    this.recentClear,
     required this.highest,
     Map<int, LevelRecord> standardV2 = const {},
     Map<int, LevelRecord> assistedV2 = const {},
@@ -62,7 +65,9 @@ final class CampaignData {
     required Map<int, LevelRecord> unranked,
     required Set<int> claims,
     required Set<String> achievements,
-  }) : standardV2 = Map.unmodifiable(standardV2),
+  }) : perfectLevels = Set.unmodifiable(perfectLevels),
+       legacyStats = Map.unmodifiable(legacyStats),
+       standardV2 = Map.unmodifiable(standardV2),
        assistedV2 = Map.unmodifiable(assistedV2),
        ranked = Map.unmodifiable(ranked),
        unranked = Map.unmodifiable(unranked),
@@ -77,6 +82,9 @@ final class CampaignData {
     unranked: p.unranked,
     claims: p.claimedChests,
     achievements: p.achievements,
+    perfectLevels: p.perfectLevels,
+    legacyStats: p.legacyStats,
+    recentClear: p.recentClear,
   );
 
   factory CampaignData.fromJson(Json json) {
@@ -162,6 +170,16 @@ final class CampaignData {
           else
             throw const FormatException('Invalid claimed chest'),
       },
+      perfectLevels: {
+        for (final id in (json['perfectLevels'] as List? ?? const []).take(100))
+          readInt(id, 1, LevelConfig.maxId),
+      },
+      legacyStats: {
+        for (final e in readObject(
+          json['legacyStats'] ?? <String, Object?>{},
+        ).entries.take(15))
+          e.key: readInt(e.value, 0, 9007199254740991),
+      },
       achievements: {
         for (final id in json['unlockedAchievements'] as List<Object?>)
           if (id is String && RegExp(r'^[A-Za-z0-9_]{1,80}$').hasMatch(id))
@@ -172,11 +190,16 @@ final class CampaignData {
     );
   }
 
+  final int? recentClear;
+  final Set<int> perfectLevels;
+  final Map<String, int> legacyStats;
   final int highest;
   final Map<int, LevelRecord> ranked, unranked, standardV2, assistedV2;
   final Set<int> claims;
   final Set<String> achievements;
   void apply(SessionProgress p) => p.mergeCampaign(
+    perfectLevels: perfectLevels,
+    legacyStats: legacyStats,
     standardV2: standardV2,
     assistedV2: assistedV2,
     highest: highest,
@@ -207,6 +230,9 @@ final class CampaignData {
     };
     return CampaignData(
       highest: highest,
+      perfectLevels: perfectLevels
+          .where((id) => id >= start && id < start + 10)
+          .toSet(),
       ranked: page(ranked),
       unranked: page(unranked),
       standardV2: page(standardV2),
@@ -231,6 +257,9 @@ final class CampaignData {
     };
     return {
       if (versioned) ...{
+        if (perfectLevels.isNotEmpty)
+          'perfectLevels': perfectLevels.toList()..sort(),
+        if (legacyStats.isNotEmpty) 'legacyStats': legacyStats,
         'campaignVersion': 2,
         'generated': {
           for (final id in {...standardV2.keys, ...assistedV2.keys})
@@ -308,6 +337,9 @@ final class MFlipSave {
             if (p.chest(id) == ChestState.claimed) id,
         },
         achievements: p.achievements,
+        perfectLevels: p.perfectLevels,
+        legacyStats: p.legacyStats,
+        recentClear: p.recentClear,
       ).toJson(),
       'receipts': p.receiptChanges,
     };
@@ -337,6 +369,10 @@ final class MFlipSave {
       'progression': <String, Object?>{
         ...base,
         'highestUnlockedLevel': patch['highestUnlockedLevel'],
+        if (patch.containsKey('perfectLevels'))
+          'perfectLevels': patch['perfectLevels'],
+        if (patch.containsKey('legacyStats'))
+          'legacyStats': patch['legacyStats'],
         'unlockedAchievements': patch['unlockedAchievements'],
         'claimedMilestoneChests': claims.toList()..sort(),
         for (final key in ['levels', 'generated'])

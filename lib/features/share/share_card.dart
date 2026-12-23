@@ -63,7 +63,7 @@ class ShareCard {
   final BossDefinition? boss;
   final int? score, stars, combo;
   final bool assisted;
-  final Achievement? achievement;
+  final VaultBadge? achievement;
   final SeasonalTitle? title;
   final Set<String> earned;
   final String? url;
@@ -89,7 +89,7 @@ class ShareCard {
   }
 }
 
-AchievementProgress _earned(Achievement a) =>
+AchievementProgress _earned(VaultBadge a) =>
     AchievementProgress(a, unlocked: true, current: 1, target: 1);
 
 /// Paint at the final pixel dimensions, independently of the live game surface.
@@ -271,7 +271,7 @@ Future<Uint8List> renderCard(ShareCard data, {bool square = false}) async {
     if (data.title != null && data.kind != CardKind.title) {
       text(data.title!.label, author + 40, 30);
     }
-    final badges = Achievement.values.reversed
+    final badges = allBadges.reversed
         .where((a) => a.rarity.index >= 2 && a.unlocked(data.earned))
         .take(4)
         .toList();

@@ -39,7 +39,7 @@ class PlayerProfile extends StatefulWidget {
   });
   final VoidCallback? shareProfile;
   final ValueChanged<SeasonalAward>? shareTitle;
-  final ValueChanged<Achievement>? shareBadge;
+  final ValueChanged<VaultBadge>? shareBadge;
   final VoidCallback? onInvite;
   final SaveSession save;
   final ProfileSnapshot? Function() snapshot;
@@ -64,7 +64,8 @@ class _PlayerProfileState extends State<PlayerProfile> {
   @override
   Widget build(BuildContext context) {
     final save = widget.save, progress = save.progress;
-    final items = AchievementTracker(save).progress.toList();
+    final tracker = AchievementTracker(save);
+    final items = [...tracker.progress, ...tracker.legacyProgress];
     final snapshot = widget.snapshot();
     final tier = snapshot?.status.tier;
     final stars = List.generate(

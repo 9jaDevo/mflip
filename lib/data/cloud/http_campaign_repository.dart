@@ -99,7 +99,15 @@ final class HttpCampaignRepository implements CampaignCloudRepository {
       // Yield while checking already acknowledged chapters on warm sync.
       if (++scanned % 16 == 0) await Future<void>.delayed(Duration.zero);
       final page = local.chapter(n).toJson();
-      if (n != 1) page['unlockedAchievements'] = <String>[];
+      // Legacy ownership is derived from merged evidence on each device.
+      page['unlockedAchievements'] = n == 1
+          ? (local.achievements
+                .where((id) => !id.startsWith('legacy_'))
+                .toList()
+              ..sort())
+          : <String>[];
+      final clear = local.recentClear;
+      if (clear != null && (clear - 1) ~/ 10 + 1 == n) page['activity'] = clear;
       final content = Map.of(page)..remove('highestUnlockedLevel');
       if (n != 1) content.remove('unlockedAchievements');
       final hash = sha256
@@ -137,6 +145,7 @@ final class HttpCampaignRepository implements CampaignCloudRepository {
         'campaignVersion': 2,
         'highestUnlockedLevel': highest,
         'unlockedAchievements': result['badges'],
+        if (result['legacyStats'] != null) 'legacyStats': result['legacyStats'],
         'claimedMilestoneChests': const [],
         'levels': const <String, Object?>{},
         'generated': const <String, Object?>{},

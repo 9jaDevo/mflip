@@ -1,3 +1,5 @@
+part 'legacy.dart';
+
 enum AchievementRarity {
   bronze(10),
   silver(25),
@@ -8,7 +10,7 @@ enum AchievementRarity {
   final int points;
 }
 
-enum Achievement {
+enum Achievement implements VaultBadge {
   firstFlip(
     'm_first_flip',
     'mFirst Flip',
@@ -195,9 +197,14 @@ enum Achievement {
     this.hidden = false,
     this.firstHour = false,
   });
+  @override
   final String id, label, description;
+  @override
   final AchievementRarity rarity;
-  final bool hidden, firstHour;
+  @override
+  final bool hidden;
+  final bool firstHour;
+  @override
   bool unlocked(Set<String> ids) => ids.contains(id);
   String displayName(Set<String> ids) =>
       hidden && !unlocked(ids) ? 'm???' : label;
@@ -205,7 +212,7 @@ enum Achievement {
       hidden && !unlocked(ids) ? null : description;
 }
 
-int vaultGamerscore(Set<String> ids) => Achievement.values
+int vaultGamerscore(Set<String> ids) => allBadges
     .where((item) => item.unlocked(ids))
     .fold(0, (points, item) => points + item.rarity.points);
 
@@ -285,11 +292,13 @@ class AchievementEvidence {
 class AchievementProgress {
   const AchievementProgress(
     this.achievement, {
+    this.earnedDate,
     required this.unlocked,
     required this.current,
     required this.target,
   });
-  final Achievement achievement;
+  final VaultBadge achievement;
+  final DateTime? earnedDate;
   final bool unlocked;
   final int current, target;
   String get name =>
