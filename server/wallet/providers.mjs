@@ -26,21 +26,25 @@ export function revenueCatEvent(raw, headers, config, now = Date.now()) {
   let action;
   switch (event.type) {
     case 'INITIAL_PURCHASE':
-    case 'NON_RENEWING_PURCHASE': action = 'grant'; break;
+      action = 'grant'; break;
+    case 'NON_RENEWING_PURCHASE': if (!spec.annual) action = 'grant'; break;
+    case 'UNCANCELLATION': if (spec.annual) action = 'grant'; break;
     case 'RENEWAL':
-    case 'SUBSCRIPTION_EXTENDED': if (spec.pass) action = 'grant'; break;
+    case 'SUBSCRIPTION_EXTENDED': if (spec.pass || spec.annual) action = 'grant'; break;
     case 'CANCELLATION':
       if (['CUSTOMER_SUPPORT','DEVELOPER_INITIATED'].includes(event.cancel_reason)) action = 'refund';
+      else if (spec.annual) action = 'grant';
       break;
     case 'EXPIRATION':
       if (['CUSTOMER_SUPPORT','DEVELOPER_INITIATED'].includes(event.expiration_reason)) action = 'refund';
-      else if (spec.pass) action = 'expire';
+      else if (spec.pass || spec.annual) action = 'expire';
       break;
     case 'REFUND_REVERSED': action = 'restore'; break;
   }
   if (!action) return null;
   if (![event.transaction_id,event.store,event.id].every((value) => typeof value === 'string' && value.length && value.length <= 256)) bad('invalid provider transaction');
   return {
+    ...(spec.annual ? { cancelled: event.type === 'CANCELLATION' } : {}),
     uid, product: event.product_id, action, at: event.event_timestamp_ms, from: event.purchased_at_ms,
     until: event.expiration_at_ms, id: event.id,
     key: [event.environment, event.store, event.transaction_id].join(':'),

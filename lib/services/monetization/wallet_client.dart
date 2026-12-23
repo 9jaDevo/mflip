@@ -38,7 +38,7 @@ final class WalletRequestException implements Exception {
 abstract interface class ReceiptLookup {
   Future<ReceiptState> purchaseStatus(
     String uid,
-    ShopProduct product,
+    String productId,
     String transaction,
   );
 }
@@ -138,11 +138,11 @@ final class FirebaseWalletClient
   @override
   Future<ReceiptState> purchaseStatus(
     String uid,
-    ShopProduct product,
+    String productId,
     String transaction,
   ) async {
     final result = await _request(uid, '/purchase-status', {
-      'product': product.id,
+      'product': productId,
       'transaction': transaction,
     });
     return ReceiptState.values.byName(result['state'] as String);

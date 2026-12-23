@@ -16,12 +16,13 @@ class VaultStatus extends StatefulWidget {
     required this.expiry,
     required this.daily,
     required this.refill,
+    this.loginLabel = false,
     this.compact = false,
   });
   final SessionProgress progress;
   final DateTime? Function() expiry;
   final VoidCallback daily, refill;
-  final bool compact;
+  final bool compact, loginLabel;
   @override
   State<VaultStatus> createState() => _VaultStatusState();
 }
@@ -167,11 +168,13 @@ class _VaultStatusState extends State<VaultStatus> {
                     padding: EdgeInsets.zero,
                     foregroundColor: jade,
                   ),
-                  child: const FittedBox(
+                  child: FittedBox(
                     child: Column(
                       children: [
-                        Icon(Icons.card_giftcard),
-                        Text('Daily Vault'),
+                        const Icon(Icons.card_giftcard),
+                        Text(
+                          widget.loginLabel ? 'Login rewards' : 'Daily Vault',
+                        ),
                       ],
                     ),
                   ),

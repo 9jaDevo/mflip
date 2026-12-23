@@ -97,7 +97,9 @@ const server = createServer(async (req, res) => {
           if (error.code === 'auth/user-not-found') throw new SettlementError(404, 'unknown player');
           throw error;
         }
-        return reply(res, 200, await new Ledger(ledgerStore(db, event.uid)).purchase(event));
+        return reply(res, 200, await new Ledger(ledgerStore(db, event.uid), {
+          legacyStarterCutoff: Date.parse(env.MFLIP_LEGACY_STARTER_RETIRED_AT ?? ''),
+        }).purchase(event));
       }
       return reply(res, 200, { ignored: true });
     }

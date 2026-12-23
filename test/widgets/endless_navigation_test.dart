@@ -90,6 +90,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
         if (tester.widget<FilledButton>(start).onPressed != null) break;
       }
+      expect(find.text('Continue Playing'), findsOneWidget);
+      await tester.tap(find.byTooltip('Run options'));
+      await tester.pump();
       final practice = find.byKey(const ValueKey('adaptive-practice'));
       await tester.ensureVisible(practice);
       await tester.tap(practice);

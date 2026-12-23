@@ -257,6 +257,9 @@ void main() {
         final buttons = tester.widgetList<FilledButton>(_start);
         if (buttons.any((button) => button.onPressed != null)) break;
       }
+      expect(find.text('Continue Playing'), findsOneWidget);
+      await tester.tap(find.byTooltip('Run options'));
+      await tester.pump();
       final equipment = find.byWidgetPredicate(
         (widget) =>
             widget is CheckboxListTile &&

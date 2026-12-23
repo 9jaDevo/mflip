@@ -39,9 +39,14 @@ final class MonetizationSession {
       wallet != null && ads.verifiedRewardUnit != null;
   String? get uid => saves.deletionPending ? null : saves.identity?.uid;
 
+  String? _walletOwner;
   Future<void> refresh() async {
     final owner = uid;
     final gateway = wallet;
+    if (_walletOwner != owner) {
+      _walletOwner = owner;
+      authoritative.value = null;
+    }
     if (owner == null || gateway == null) return;
     try {
       final next = await gateway.wallet(owner);
@@ -52,7 +57,7 @@ final class MonetizationSession {
       }
     } on Exception {
       // Fail closed for forced ads and premium benefits until refreshed.
-      authoritative.value = null;
+      if (uid == owner) authoritative.value = null;
     }
   }
 

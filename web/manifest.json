@@ -1,0 +1,11 @@
+{
+  "name": "mFlip Vault Challenge",
+  "short_name": "mFlip",
+  "display": "standalone",
+  "theme_color": "#260f40",
+  "background_color": "#160f19",
+  "icons": [
+    {"src": "icons/mflip-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/mflip-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

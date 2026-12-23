@@ -26,19 +26,20 @@ class DailyVaultScreen extends StatefulWidget {
     super.key,
     this.sponsors,
     this.chapter = 1,
+    this.initialPage = 0,
     required this.service,
     required this.assist,
   });
   final MonetizationSession? service;
   final bool assist;
   final SponsorExperience? sponsors;
-  final int chapter;
+  final int chapter, initialPage;
   @override
   State<DailyVaultScreen> createState() => _DailyVaultScreenState();
 }
 
 class _DailyVaultScreenState extends State<DailyVaultScreen> {
-  int page = 0;
+  late int page = widget.initialPage;
   RetentionStatus? status;
   String? owner;
   bool busy = false, loading = true;
@@ -199,6 +200,39 @@ class _DailyVaultScreenState extends State<DailyVaultScreen> {
                     vertical: 10,
                   ),
                   children: [
+                    NavigationBar(
+                      height: 68,
+                      backgroundColor: ink,
+                      indicatorColor: bronze,
+                      selectedIndex: page,
+                      onDestinationSelected: busy || loading
+                          ? null
+                          : (index) {
+                              setState(() {
+                                page = index;
+                                note = '';
+                              });
+                              unawaited(load());
+                            },
+                      destinations: const [
+                        NavigationDestination(
+                          icon: Icon(Icons.redeem),
+                          label: 'Login',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.casino_outlined),
+                          label: 'Spin',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.diamond_outlined),
+                          label: 'Challenge',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.emoji_events_outlined),
+                          label: 'Leagues',
+                        ),
+                      ],
+                    ),
                     if (page == 2 && widget.sponsors != null)
                       SponsorBanner(
                         experience: widget.sponsors!,
@@ -236,36 +270,6 @@ class _DailyVaultScreenState extends State<DailyVaultScreen> {
               ),
             ),
           ),
-        ),
-        bottomNavigationBar: NavigationBar(
-          height: 68,
-          backgroundColor: ink,
-          indicatorColor: bronze,
-          selectedIndex: page,
-          onDestinationSelected: busy || loading
-              ? null
-              : (index) {
-                  setState(() {
-                    page = index;
-                    note = '';
-                  });
-                  unawaited(load());
-                },
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.redeem), label: 'Login'),
-            NavigationDestination(
-              icon: Icon(Icons.casino_outlined),
-              label: 'Spin',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.diamond_outlined),
-              label: 'Challenge',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.emoji_events_outlined),
-              label: 'Leagues',
-            ),
-          ],
         ),
       ),
     );

@@ -14,7 +14,7 @@ const _titles = {
   ShopProduct.mediumCoins: '3,000',
   ShopProduct.largeCoins: '7,000',
   ShopProduct.boosterKit: 'Master Booster Kit',
-  ShopProduct.removeAds: 'Remove Forced Ads',
+  ShopProduct.annual: 'mFlip Ad-Free',
 };
 
 class ShopScreen extends StatefulWidget {
@@ -121,7 +121,15 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
     final item = pending;
     if (item == null || busy || !mounted) return;
     final session = service!;
-    final sku = ShopProduct.values.byName(item['sku'] as String);
+    final legacy = item['sku'] == 'removeAds';
+    final sku = legacy
+        ? null
+        : ShopProduct.values.byName(item['sku'] as String);
+    final productId =
+        item['productId'] as String? ??
+        (sku == ShopProduct.starter
+            ? 'mflip_starter_pack'
+            : sku?.id ?? 'mflip_remove_ads');
     final id = item['transaction'];
     setState(() {
       busy = true;
@@ -132,7 +140,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
       if (id is! String || gateway is! ReceiptLookup) return;
       final status = await (gateway as ReceiptLookup).purchaseStatus(
         owner!,
-        sku,
+        productId,
         id,
       );
       if (!mounted || session.uid != owner || status == ReceiptState.pending) {
@@ -145,6 +153,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
       session.saves.transactions.remove(key);
       message = status == ReceiptState.verified
           ? switch (sku) {
+              null => 'Lifetime ad removal verified',
               ShopProduct.smallCoins ||
               ShopProduct.mediumCoins ||
               ShopProduct.largeCoins =>
@@ -155,7 +164,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
       await session.saves.persist();
       if (status == ReceiptState.verified && !session.saves.localError.value) {
         MobileTelemetry.events.emit(TelemetryEvent.iap_purchase_success, {
-          'product_id': sku.id,
+          'product_id': productId,
           'platform': session.platform.name,
         }, occurrence: id);
       }
@@ -209,6 +218,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
       } else if (result == PurchaseState.pendingVerification && sku != null) {
         session.saves.transactions[key] = {
           'sku': sku.name,
+          'productId': sku.id,
           'transaction': catalog.transactionId,
         };
         await session.saves.persist();
@@ -428,7 +438,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
                             },
                           ),
                           const SizedBox(height: 14),
-                          pair(ShopProduct.boosterKit, ShopProduct.removeAds),
+                          pair(ShopProduct.boosterKit, ShopProduct.annual),
                           if (service != null)
                             TextButton(
                               onPressed: () async {
@@ -512,14 +522,18 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
 
   Widget feature(ShopProduct sku, {bool paired = false}) {
     final pass = sku == ShopProduct.vaultPass;
+    final terms = wallet?.entitlements;
+    final end = terms?.annualUntil?.toLocal();
+    final renewal = terms?.annualCancelled == true ? 'Ends' : 'Renews';
     final benefits = switch (sku) {
       ShopProduct.starter =>
-        '1,000 coins · 3 Flash Peeks · 2 Relic Magnets\n1 hour of unlimited keys · No forced ads',
+        '1,000 coins · 3 Flash Peeks · 2 Relic Magnets\n1 hour of unlimited keys',
       ShopProduct.vaultPass =>
         '7 maximum keys · Gold Vault skin · No forced ads\nClaim 100 coins daily, up to 3,000 per billing period.',
       ShopProduct.boosterKit =>
         '5 Flash Peeks · 3 Relic Magnets\n3 Boss Shields · 2 Wildcards',
-      _ => 'Permanently remove forced ads.',
+      _ =>
+        'One year without mandatory third-party ads. Optional reward ads and sponsor placements remain. Renews annually unless cancelled in your store.',
     };
     final claimed = wallet?.claimedToday ?? false;
     final capped = (wallet?.periodCoins ?? 0) >= 3000;
@@ -529,6 +543,14 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
               : wallet?.passExpired == true
               ? 'EXPIRED'
               : 'MONTHLY MEMBERSHIP')
+        : sku == ShopProduct.annual
+        ? terms?.permanentAdSuppression == true
+              ? 'PERMANENT ACCESS'
+              : terms?.annualActive == true && end != null
+              ? 'ACTIVE · $renewal ${MaterialLocalizations.of(context).formatMediumDate(end)}'
+              : end != null
+              ? 'EXPIRED'
+              : 'ANNUAL SUBSCRIPTION'
         : sku == ShopProduct.starter
         ? 'ONE-TIME BUNDLE'
         : '';
@@ -608,7 +630,7 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
   Widget buy(ShopProduct sku) {
     final owned = wallet?.owned.contains(sku.id) == true;
     final suppressed =
-        sku == ShopProduct.removeAds &&
+        sku == ShopProduct.annual &&
         wallet?.entitlements.suppressForcedAds == true;
     final price = prices[sku];
     final waiting = awaitingApproval == sku || pending?['sku'] == sku.name;
@@ -624,6 +646,8 @@ class _ShopScreenState extends State<ShopScreen> with WidgetsBindingObserver {
         ? 'Unavailable'
         : sku == ShopProduct.vaultPass
         ? 'Subscribe · $price / month'
+        : sku == ShopProduct.annual
+        ? 'Subscribe · $price / year'
         : price;
     return SizedBox(
       width: double.infinity,

@@ -20,7 +20,11 @@ final class RevenueCatCatalog implements PurchaseCatalog {
       );
       _uid = uid;
     }
-    return _uid == uid;
+    if (_uid != uid) {
+      await Purchases.logIn(uid);
+      _uid = uid;
+    }
+    return await Purchases.appUserID == uid;
   }
 
   Future<Map<ShopProduct, Package>> _packages() async {

@@ -10,8 +10,8 @@ enum RewardPlacement {
 }
 
 enum ShopProduct {
-  starter('mflip_starter_pack'),
-  removeAds('mflip_remove_ads'),
+  starter('mflip_starter_pack_v2'),
+  annual('mflip_ad_free_annual'),
   smallCoins('mflip_coins_small'),
   mediumCoins('mflip_coins_med'),
   largeCoins('mflip_coins_large'),
@@ -68,6 +68,10 @@ final class WalletView {
       ),
       entitlements = WalletEntitlements(
         suppressForcedAds: json['suppressForcedAds'] as bool,
+        annualUntil: _date(json['annualUntil']),
+        annualActive: json['annualActive'] == true,
+        annualCancelled: json['annualCancelled'] == true,
+        permanentAdSuppression: json['permanentAdSuppression'] == true,
         vaultPassUntil: _date(json['vaultPassUntil']),
         unlimitedKeysUntil: _date(json['unlimitedKeysUntil']),
         goldVault: json['goldVault'] as bool,
@@ -88,9 +92,15 @@ final class WalletEntitlements {
   const WalletEntitlements({
     required this.suppressForcedAds,
     required this.goldVault,
+    this.annualActive = false,
+    this.annualCancelled = false,
+    this.permanentAdSuppression = false,
+    this.annualUntil,
     this.vaultPassUntil,
     this.unlimitedKeysUntil,
   });
+  final bool annualActive, annualCancelled, permanentAdSuppression;
+  final DateTime? annualUntil;
   final bool suppressForcedAds, goldVault;
   final DateTime? vaultPassUntil, unlimitedKeysUntil;
 }

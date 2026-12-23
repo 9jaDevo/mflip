@@ -3,6 +3,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 export const products = Object.freeze({
   mflip_starter_pack: { coins: 1000, boosters: { flash: 3, magnet: 2 }, unlimitedMs: 3600000, permanent: true },
+  mflip_starter_pack_v2: { coins: 1000, boosters: { flash: 3, magnet: 2 }, unlimitedMs: 3600000, oneTime: true, excludesAdSuppression: true },
+  mflip_ad_free_annual: { annual: true },
   mflip_remove_ads: { permanent: true },
   mflip_coins_small: { coins: 500 },
   mflip_coins_med: { coins: 3000 },
@@ -63,7 +65,11 @@ function view(wallet, now) {
     promoCoins: wallet.promoCoins,
     keys: Math.min(wallet.keys, active ? 7 : 5),
     boosters: Object.fromEntries(Object.entries(wallet.boosters).map(([k, v]) => [k, Math.max(v, 0)])),
-    suppressForcedAds: wallet.paying > 0,
+    suppressForcedAds: wallet.paying > 0 || wallet.annual?.until > now,
+    permanentAdSuppression: wallet.paying > 0,
+    annualUntil: wallet.annual?.until ?? null,
+    annualActive: wallet.annual?.until > now,
+    annualCancelled: wallet.annual?.cancelled ?? false,
     vaultPassUntil: active ? wallet.pass.until : null,
     maxKeys: active ? 7 : 5,
     goldVault: active,
@@ -72,10 +78,11 @@ function view(wallet, now) {
 }
 
 export class Ledger {
-  constructor(store, { clock = Date.now, roll = () => randomInt(100) } = {}) {
+  constructor(store, { clock = Date.now, roll = () => randomInt(100), legacyStarterCutoff = null } = {}) {
     this.store = store;
     this.clock = clock;
     this.roll = roll;
+    this.legacyStarterCutoff = legacyStarterCutoff;
   }
   // Internal only. No HTTP writer for either proof. A future trusted verifier
   // must bind the first install to a stable device and provider identity.
@@ -130,13 +137,13 @@ export class Ledger {
     return this.store.run(async (tx) => {
       const now = this.clock();
       const wallet = await tx.get(walletKey(uid)) ?? fresh();
-      const permanent = Object.keys(products).filter(id => products[id].permanent);
+      const oneTimeProducts = Object.keys(products).filter(id => products[id].permanent || products[id].oneTime);
       const [ownership, daily, period] = await Promise.all([
-        Promise.all(permanent.map(product => tx.get('permanent:' + uid + ':' + product))),
+        Promise.all(oneTimeProducts.map(product => tx.get('permanent:' + uid + ':' + product))),
         tx.get('daily:' + uid + ':passCheckIn:' + day(now)),
         wallet.pass && tx.get('passClaims:' + uid + ':' + wallet.pass.key),
       ]);
-      const owned = permanent.filter((_, index) => ownership[index]?.active);
+      const owned = oneTimeProducts.filter((_, index) => ownership[index]?.active);
       return {
         ...view(wallet, now), owned, passExpired: !passActive(wallet, now) && wallet.latestPassPeriod != null,
         claimedToday: !!daily, periodCoins: period?.coins ?? 0,
@@ -166,13 +173,19 @@ export class Ledger {
     requireCondition(spec && event.uid && event.key && event.id &&
       Number.isSafeInteger(event.at) && Number.isSafeInteger(event.from) &&
       ['grant', 'refund', 'restore', 'expire'].includes(event.action), 400, 'invalid purchase');
-    if (spec.pass) requireCondition(Number.isSafeInteger(event.until) && event.until > event.from, 400, 'invalid period');
+    if (spec.pass || spec.annual) requireCondition(Number.isSafeInteger(event.until) && (event.until > event.from || (spec.annual && ['refund', 'expire'].includes(event.action))), 400, 'invalid period');
     const receiptKey = 'purchase:' + event.key;
     const deliveryKey = 'delivery:rc:' + event.id;
     const now = this.clock();
     return this.store.run(async (tx) => {
       const receipt = await tx.get(receiptKey);
       requireCondition(!receipt || (receipt.uid === event.uid && receipt.product === event.product), 409, 'receipt ownership mismatch');
+      // Unseen legacy transactions require a signed purchase date before retirement.
+      // Keep applying lifecycle events to receipts already in the ledger.
+      if (event.product === 'mflip_starter_pack' && !receipt) {
+        requireCondition(Number.isSafeInteger(this.legacyStarterCutoff) &&
+          event.from < this.legacyStarterCutoff, 409, 'retired starter product');
+      }
       const previousDelivery = await tx.get(deliveryKey);
       if (previousDelivery) {
         requireCondition(previousDelivery.key === event.key && previousDelivery.uid === event.uid, 409, 'delivery conflict');
@@ -180,14 +193,15 @@ export class Ledger {
       }
       const wallet = await tx.get(walletKey(event.uid)) ?? fresh();
       const lifetimeKey = 'permanent:' + event.uid + ':' + event.product;
-      const oneTime = spec.permanent ? await tx.get(lifetimeKey) : null;
+      const isOneTime = spec.permanent || spec.oneTime;
+      const oneTime = isOneTime ? await tx.get(lifetimeKey) : null;
       const purchaseRecord = receipt ?? { uid: event.uid, product: event.product, active: false, at: -1, priority: -1 };
       const priority = event.action === 'refund' ? 3 : event.action === 'expire' ? 2 : event.action === 'restore' ? 1 : 0;
       tx.set(deliveryKey, { key: event.key, uid: event.uid });
       if (event.at < purchaseRecord.at || (event.at === purchaseRecord.at && priority <= purchaseRecord.priority)) return { stale: true };
       if (purchaseRecord.refunded && event.action !== 'restore' && event.action !== 'refund') return { stale: true };
       const active = event.action !== 'refund' && (spec.pass || event.action !== 'expire');
-      if (spec.permanent && active && oneTime?.active && oneTime.key !== event.key) {
+      if (isOneTime && active && oneTime?.active && oneTime.key !== event.key) {
         return { duplicate: true };
       }
       const delta = Number(active) - Number(purchaseRecord.active);
@@ -196,13 +210,22 @@ export class Ledger {
       if (delta !== 0) {
         wallet.paidCoins += delta * (spec.coins ?? 0);
         for (const [id, count] of Object.entries(spec.boosters ?? {})) addBooster(wallet, id, delta * count);
-        wallet.paying += delta;
+        if (!spec.annual && !spec.excludesAdSuppression) wallet.paying += delta;
         if (spec.unlimitedMs) {
           if (active) wallet.unlimited[event.key] = event.from + spec.unlimitedMs;
           else delete wallet.unlimited[event.key];
         }
       }
-      if (spec.permanent && (active || oneTime?.key === event.key)) tx.set(lifetimeKey, { key: event.key, active });
+      if (isOneTime && (active || oneTime?.key === event.key)) tx.set(lifetimeKey, { key: event.key, active });
+      // Annual access never increments the permanent paying-user counter.
+      // Keep the latest period even after revocation to reject delayed deliveries.
+      if (spec.annual && (!wallet.annual || event.from > wallet.annual.from ||
+          (event.from === wallet.annual.from && event.key === wallet.annual.key))) {
+        wallet.annual = {
+          key: event.key, from: event.from, until: active ? event.until : 0,
+          cancelled: event.cancelled === true,
+        };
+      }
       if (spec.pass) {
         if (wallet.pass?.key === event.key || (active && (!wallet.pass || event.from > wallet.pass.from))) {
           wallet.pass = active && event.action !== 'expire'

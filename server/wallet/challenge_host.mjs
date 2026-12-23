@@ -72,7 +72,7 @@ export async function serveChallenge(req,res,store) {
     res.end('<meta name="viewport" content="width=device-width"><body style="background:#160f19;color:#ffda85;text-align:center;padding:12vh 12px;font:20px system-ui"><h1>mFlip</h1>Challenge expired or unavailable. Ask your friend for a fresh link or try again later.</body>');
     return true;
   }
-  if (!/^\/(?:main\.dart\.js|flutter_bootstrap\.js|flutter\.js|challenge\.jpg|(?:assets|canvaskit)\/[a-zA-Z0-9_./-]+)$/.test(path) ||
+  if (!/^\/(?:favicon\.png|icons\/mflip-(?:192|512)\.png|manifest\.json|main\.dart\.js|flutter_bootstrap\.js|flutter\.js|challenge\.jpg|(?:assets|canvaskit)\/[a-zA-Z0-9_./-]+)$/.test(path) ||
       path.includes('..') || !Object.hasOwn(types,extname(path))) return false;
   const file = new URL(path.slice(1),root);
   const info = await stat(file).catch(()=>null);

@@ -33,7 +33,7 @@ const op = (i) => 'operation-id-' + String(i).padStart(5, '0');
 const fails = (promise, status) => assert.rejects(promise, { status });
 
 test('shop receipt lookup is owner and SKU bound and reflects reversals', async () => {
-  const ledger = new Ledger(new MemoryTransactions(), {clock: () => start});
+  const ledger = new Ledger(new MemoryTransactions(), {clock: () => start, legacyStarterCutoff: start+day});
   const starter = product({product:'mflip_starter_pack', key:'SANDBOX:TEST_STORE:order'});
   await ledger.purchase(starter);
   const read = (uid, sku) => ledger.purchaseStatus(uid, sku, 'order');
@@ -78,7 +78,7 @@ test('concurrent debits, stable retries and refund debt are atomic', async () =>
   assert.equal(restored.boosters.magnet, 2);
 });
 test('refund before purchase leaves a tombstone and starter grants exactly once', async () => {
-  const ledger = new Ledger(new MemoryTransactions({}), { clock: () => start });
+  const ledger = new Ledger(new MemoryTransactions({}), { clock: () => start, legacyStarterCutoff: start+day });
   const starter = product({ product:'mflip_starter_pack' });
   await ledger.purchase({ ...starter,id:'refund',action:'refund',at:start+1 });
   await ledger.purchase(starter);
@@ -179,6 +179,14 @@ test('provider adapters verify signatures and reject client or production events
     const digest=createHmac('sha256',secret).update(timestamp+'.').update(raw).digest('hex');
     return [raw,{authorization:'fixture-auth','x-revenuecat-webhook-signature':'t='+timestamp+',v1='+digest},settings,start];
   }
+  const annual = {...event, product_id:'mflip_ad_free_annual',expiration_at_ms:start+365*day};
+  for (const type of ['INITIAL_PURCHASE','UNCANCELLATION','SUBSCRIPTION_EXTENDED','RENEWAL']) {
+    assert.equal(revenueCatEvent(...input({...annual,type})).action,'grant');
+  }
+  assert.equal(revenueCatEvent(...input(annual)),null);
+  assert.equal(revenueCatEvent(...input({...annual,type:'CANCELLATION',cancel_reason:'UNSUBSCRIBE'})).cancelled,true);
+  assert.equal(revenueCatEvent(...input({...annual,type:'EXPIRATION'})).action,'expire');
+  assert.equal(revenueCatEvent(...input({...annual,type:'CANCELLATION',cancel_reason:'CUSTOMER_SUPPORT'})).action,'refund');
   const original=input(event);
   assert.equal(revenueCatEvent(...original).action,'grant');
   assert.throws(()=>revenueCatEvent(...input({...event,environment:'PRODUCTION'})),{status:403});
@@ -309,4 +317,70 @@ test('server title contract enforces the award window and humor preference', asy
   assert.equal(clown.expiresAt - start, 7 * day);
   assert.equal(seasonalTitle('clown', start, { humorousTitles: false }), null);
   assert.deepEqual(activeTitles([award, clown, {...award, expiresAt: start+99*day}], start+7*day), [award]);
+});
+
+test('annual suppression is period-bound, owner-scoped and independent of lifetime purchases', async () => {
+  let now = start;
+  const ledger = new Ledger(new MemoryTransactions(), {clock:()=>now});
+  const year = 365*day;
+  const order = product({product:'mflip_ad_free_annual',until:start+year});
+  const read = () => ledger.wallet('player');
+  await fails(ledger.purchase({...order,until:null}),400);
+  await ledger.purchase(order);
+  assert.equal((await read()).suppressForcedAds,true);
+  assert.equal((await read()).permanentAdSuppression,false);
+  assert.equal((await ledger.wallet('other')).suppressForcedAds,false);
+  await fails(ledger.purchase({...order,uid:'other',id:'transfer'}),409);
+  await ledger.purchase({...order,id:'cancel',cancelled:true,at:++now});
+  assert.equal((await read()).annualCancelled,true);
+  assert.equal((await read()).suppressForcedAds,true);
+  now=start+year;
+  assert.equal((await read()).suppressForcedAds,false);
+  const renewal = {...order,key:'next',id:'renewal',from:now,at:now,until:now+year};
+  await ledger.purchase(renewal);
+  assert.equal((await ledger.purchase(renewal)).duplicate,true);
+  await ledger.purchase({...order,id:'old',action:'expire',at:++now});
+  assert.equal((await read()).annualActive,true);
+  await ledger.purchase({...renewal,id:'refund',action:'refund',at:++now});
+  assert.equal((await read()).suppressForcedAds,false);
+  await ledger.purchase({...renewal,id:'restore',action:'restore',at:++now});
+  assert.equal((await read()).annualActive,true);
+  await ledger.purchase(product({product:'mflip_remove_ads',key:'original',id:'legacy'}));
+  await ledger.purchase({...renewal,id:'expired',action:'expire',at:++now});
+  assert.equal((await read()).annualActive,false);
+  assert.equal((await read()).suppressForcedAds,true);
+  assert.deepEqual((await read()).owned,['mflip_remove_ads']);
+});
+
+test('revised starter grants the same items once and leaves forced-ad eligibility intact', async () => {
+  const ledger = new Ledger(new MemoryTransactions(), {clock:()=>start});
+  const starter = product({product:'mflip_starter_pack_v2'});
+  await ledger.purchase(starter);
+  assert.equal((await ledger.purchase({...starter,id:'another',key:'distinct'})).duplicate,true);
+  let wallet = await ledger.wallet('player');
+  assert.deepEqual(wallet.owned,[starter.product]);
+  assert.deepEqual(wallet.boosters,{flash:3,magnet:2});
+  assert.equal(wallet.paidCoins,1000);
+  assert.equal(wallet.unlimitedKeysUntil,start+3600000);
+  assert.equal(wallet.suppressForcedAds,false);
+  await ledger.purchase({...starter,id:'refund',at:start+1,action:'refund'});
+  wallet = await ledger.wallet('player');
+  assert.equal(wallet.paidCoins,0);
+  assert.equal(wallet.unlimitedKeysUntil,0);
+  assert.equal(wallet.suppressForcedAds,false);
+  assert.deepEqual(wallet.owned,[]);
+});
+
+test('legacy starter validates the signed purchase date but preserves known receipts', async () => {
+  const store = new MemoryTransactions();
+  const ledger = new Ledger(store, {clock:()=>start+day,legacyStarterCutoff:start+1});
+  const legacy = product({product:'mflip_starter_pack',at:start+day});
+  await fails(ledger.purchase({...legacy,key:'late',id:'late',from:start+1}),409);
+  await ledger.purchase(legacy);
+  const withoutCutoff = new Ledger(store, {clock:()=>start+day});
+  await fails(withoutCutoff.purchase({...legacy,key:'unknown',id:'unknown'}),409);
+  await withoutCutoff.purchase({...legacy,id:'refund',at:start+day+1,action:'refund'});
+  await withoutCutoff.purchase({...legacy,id:'restore',at:start+day+2,action:'restore'});
+  assert.equal((await withoutCutoff.wallet('player')).suppressForcedAds,true);
+  assert.deepEqual((await withoutCutoff.wallet('player')).owned,[legacy.product]);
 });

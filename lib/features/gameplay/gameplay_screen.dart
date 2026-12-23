@@ -29,6 +29,7 @@ import '../../services/notifications/native_reminders.dart';
 import '../../services/platform_games/platform_games.dart';
 import '../../services/telemetry.dart';
 import '../challenge/share_challenge.dart';
+import '../home/home_screen.dart';
 import '../invite/invite_screen.dart';
 import '../profile/achievement_tracker.dart';
 import '../profile/achievements.dart';
@@ -140,6 +141,85 @@ class _GameplayScreenState extends State<GameplayScreen>
   late final _achievements = widget.saves == null
       ? null
       : AchievementTracker(widget.saves!);
+  bool _home = false;
+  bool get _hasRun =>
+      _restore != null ||
+      (!_preparing && _game.result == null && _game.run != null);
+
+  void _goHome() {
+    if (_startingTransition || _rewardBusy) return;
+    setState(() => _home = true);
+    _updateSuspension();
+  }
+
+  void _runOptions() {
+    if (_hasRun || _levels.isEmpty || !_settingsReady || !_game.isReady) return;
+    _finishFailure();
+    setState(() {
+      _resetOptions();
+      _levelIndex = _game.progress.current - 1;
+      _assist = widget.saves!.assist;
+      _daily = null;
+      _game.prepareLevel(_selected);
+      _preparing = true;
+      _home = false;
+    });
+  }
+
+  void _playHome() {
+    if (_hasRun) {
+      setState(() => _home = false);
+      _updateSuspension();
+      _refresh();
+      return;
+    }
+    _resetOptions();
+    _levelIndex = _game.progress.current - 1;
+    _assist = widget.saves!.assist;
+    _start();
+  }
+
+  void _navigate(int index) {
+    if (!mounted || !_home || _levels.isEmpty) return;
+    switch (index) {
+      case 1:
+        unawaited(_map());
+      case 2:
+        unawaited(_dailyControls(page: 2));
+      case 3:
+        unawaited(_profile());
+    }
+  }
+
+  Widget _primary(BuildContext route, int index, Widget child) {
+    if (!_home) return child;
+    return VaultNavigation(
+      index: index,
+      child: child,
+      select: (next) async {
+        if (next == index ||
+            ModalRoute.of(route)?.popDisposition ==
+                RoutePopDisposition.doNotPop) {
+          return;
+        }
+        Navigator.of(route).pop();
+        WidgetsBinding.instance.addPostFrameCallback((_) => _navigate(next));
+      },
+    );
+  }
+
+  bool _canReplaceRun() {
+    if (!_home || !_hasRun) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Resume your saved game first. Finish it or leave the attempt in Settings.',
+        ),
+      ),
+    );
+    return false;
+  }
+
   bool _intro = false;
   Timer? _introTimer;
   bool get _heatShield => !_assist && _game.progress.winStreakCount == 3;
@@ -155,6 +235,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     _game.progress,
     expiry: _expiry,
     compact: map,
+    loginLabel: _home && !map,
     daily: () => _dailyControls(map: map),
     refill: _refillKeys,
   );
@@ -259,7 +340,8 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   void _updateSuspension() {
-    final suspended = _backgrounded || _covered || _paused;
+    final suspended =
+        _backgrounded || _covered || _paused || (_home && _hasRun);
     if (suspended == _suspended) return;
     _suspended = suspended;
     _game.sound.setSuspended(suspended);
@@ -415,18 +497,22 @@ class _GameplayScreenState extends State<GameplayScreen>
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => PlayerProfile(
-          shareProfile: () => _card(),
-          shareBadge: (a) => _card(badge: a),
-          shareTitle: (a) => _card(award: a),
-          onInvite: _invite,
-          save: save,
-          account: () => _gamingStatus,
-          manage: _platformSettings,
-          refresh: _refreshVerifiedAchievements,
-          snapshot: () => save.identity?.uid == _verifiedProfileOwner
-              ? _verifiedProfile
-              : null,
+        builder: (route) => _primary(
+          route,
+          3,
+          PlayerProfile(
+            shareProfile: () => _card(),
+            shareBadge: (a) => _card(badge: a),
+            shareTitle: (a) => _card(award: a),
+            onInvite: _invite,
+            save: save,
+            account: () => _gamingStatus,
+            manage: _platformSettings,
+            refresh: _refreshVerifiedAchievements,
+            snapshot: () => save.identity?.uid == _verifiedProfileOwner
+                ? _verifiedProfile
+                : null,
+          ),
         ),
       ),
     );
@@ -606,6 +692,7 @@ class _GameplayScreenState extends State<GameplayScreen>
         !_game.progress.tutorialStarted &&
         _game.progress.current == 1 &&
         widget.saves!.activeRun == null;
+    _home = _retention && !_intro;
     if (_intro) {
       _game.showingIntro = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -844,7 +931,8 @@ class _GameplayScreenState extends State<GameplayScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshQueued = false;
       if (mounted) {
-        if (_restore != null &&
+        if (!_home &&
+            _restore != null &&
             !_suspended &&
             _game.isReady &&
             _settingsReady) {
@@ -860,6 +948,7 @@ class _GameplayScreenState extends State<GameplayScreen>
           });
           unawaited(widget.monetization?.recoverReward());
         } else if (_retention &&
+            !_home &&
             widget.saves?.deletionPending != true &&
             !_suspended &&
             _game.isReady &&
@@ -940,6 +1029,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       }
     }
     _verifiedCrown = null;
+    _home = false;
     _daily = daily;
     setState(() {
       _preparing = false;
@@ -1181,15 +1271,20 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
   }
 
-  Future<void> _dailyControls({bool map = false}) async {
+  Future<void> _dailyControls({bool map = false, int page = 0}) async {
     final competitive = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => DailyVaultScreen(
-          service: widget.monetization,
-          assist: _assist,
-          sponsors: widget.sponsors,
-          chapter: _selected.chapter,
+        builder: (route) => _primary(
+          route,
+          2,
+          DailyVaultScreen(
+            initialPage: page,
+            service: widget.monetization,
+            assist: _assist,
+            sponsors: widget.sponsors,
+            chapter: _selected.chapter,
+          ),
         ),
       ),
     );
@@ -1197,6 +1292,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     unawaited(_refreshVerifiedAchievements());
     if (competitive == null) return;
     if (map) Navigator.of(context).pop();
+    if (!_canReplaceRun()) return;
     _syncKeys();
     if (!_unlimited && _game.progress.vaultKeys == 0) {
       await _refillKeys();
@@ -1305,6 +1401,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       setState(() {
         _daily = null;
         _game.prepareLevel(_selected, abandoned: true);
+        _updateSuspension();
         _preparing = true;
       });
     }
@@ -1312,30 +1409,40 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   Future<void> _map() async {
     _finishFailure();
-    if (!await _naturalTransition(LevelTransition.map) || !mounted) return;
+    if ((!_home && !await _naturalTransition(LevelTransition.map)) ||
+        !mounted) {
+      return;
+    }
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
-        builder: (_) => SagaMapScreen(
-          sponsors: widget.sponsors,
-          onInvite: _invite,
-          onShop: _shop,
-          onProfile: widget.saves == null ? null : _profile,
-          status: _retention ? _status(map: true) : null,
-          onChestAward: _achievements?.campaignReward,
-          progress: _game.progress,
-          levels: _levels,
-          onClaim: widget.saves == null
-              ? null
-              : () async {
-                  await widget.saves!.persist();
-                  unawaited(widget.saves!.sync());
-                },
+        builder: (route) => _primary(
+          route,
+          1,
+          SagaMapScreen(
+            sponsors: widget.sponsors,
+            onInvite: _invite,
+            onShop: _shop,
+            onProfile: widget.saves == null ? null : _profile,
+            status: _retention ? _status(map: true) : null,
+            onChestAward: _achievements?.campaignReward,
+            progress: _game.progress,
+            levels: _levels,
+            onClaim: widget.saves == null
+                ? null
+                : () async {
+                    await widget.saves!.persist();
+                    unawaited(widget.saves!.sync());
+                  },
+          ),
         ),
       ),
     );
     if (!mounted) return;
+    if (id != null && !_canReplaceRun()) return;
     setState(() {
       if (id != null && _game.progress.unlocked(id)) {
+        _home = false;
+        _assist = widget.saves?.assist ?? _assist;
         _resetOptions();
         _levelIndex = id - 1;
         _daily = null;
@@ -1348,7 +1455,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   void _shop({bool restore = false}) {
     if (_startingTransition ||
         _rewardBusy ||
-        (!_preparing && _game.result == null)) {
+        (!_home && !_preparing && _game.result == null)) {
       return;
     }
     Navigator.of(context).push<void>(
@@ -1512,7 +1619,8 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   KeyEventResult _desktopKey(KeyEvent event) {
-    if (_suspended ||
+    if (_home ||
+        _suspended ||
         _intro ||
         ModalRoute.of(context)?.isCurrent != true ||
         FocusManager.instance.primaryFocus?.context
@@ -1580,6 +1688,7 @@ class _GameplayScreenState extends State<GameplayScreen>
         builder: (context) => AlertDialog(
           title: const Text('Paused'),
           actions: [
+            if (_retention) ..._exitActions(context),
             FilledButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Resume'),
@@ -1616,6 +1725,18 @@ class _GameplayScreenState extends State<GameplayScreen>
       ),
     );
   }
+
+  List<Widget> _exitActions(BuildContext dialog) => [
+    for (final map in [false, true])
+      TextButton(
+        onPressed: () {
+          Navigator.pop(dialog);
+          _goHome();
+          if (map && _home) unawaited(_map());
+        },
+        child: Text(map ? 'Saga Map' : 'Home'),
+      ),
+  ];
 
   void _settings() {
     unawaited(
@@ -1688,6 +1809,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                         },
                       ),
                   ],
+                  if (_retention && !_home) ..._exitActions(context),
                   if (_retention && !_preparing && _game.result == null)
                     TextButton(
                       onPressed: () {
@@ -1714,7 +1836,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                       },
                       child: const Text('Account & Preferences'),
                     ),
-                  if (_preparing || _game.result != null)
+                  if (_home || _preparing || _game.result != null)
                     TextButton(
                       onPressed: () {
                         Navigator.pop(context);
@@ -2080,7 +2202,56 @@ class _GameplayScreenState extends State<GameplayScreen>
           setState(() => _mouse = true);
         }
       },
-      child: scaffold,
+      child: PopScope(
+        canPop: !_retention || _home,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop || _home || _suspended) return;
+          if (_hasRun) {
+            unawaited(_pauseDesktop());
+          } else {
+            _goHome();
+          }
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ExcludeFocus(
+              excluding: _home,
+              child: ExcludeSemantics(
+                excluding: _home,
+                child: IgnorePointer(ignoring: _home, child: scaffold),
+              ),
+            ),
+            if (_home)
+              Scaffold(
+                body: VaultNavigation(
+                  index: 0,
+                  select: _navigate,
+                  child: VaultHome(
+                    progress: _game.progress,
+                    level: _hasRun ? _levelIndex + 1 : _game.progress.current,
+                    daily: _hasRun && _daily != null,
+                    resume: _hasRun,
+                    options: _runOptions,
+                    status: _status(),
+                    play:
+                        _settingsReady &&
+                            _game.isReady &&
+                            _levels.isNotEmpty &&
+                            !_startingTransition &&
+                            !_rewardBusy
+                        ? _playHome
+                        : null,
+                    settings: _settings,
+                    shop: _shop,
+                    invite: _invite,
+                    events: (page) => _dailyControls(page: page),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2551,9 +2722,16 @@ class _GameplayScreenState extends State<GameplayScreen>
               onPressed: _rewardBusy ? null : () => _start(daily: _daily),
               child: Text(_daily == null ? 'Retry' : 'Retry as practice'),
             ),
+            if (_retention && _game.run?.tutorial != true)
+              TextButton(onPressed: _goHome, child: const Text('Home')),
             if (_levels.length > 1) _mapButton,
             _shopButton,
-            if (won && more)
+            if (_retention && won && _game.run?.tutorial == true)
+              FilledButton(
+                onPressed: _goHome,
+                child: const Text('Continue to Home'),
+              )
+            else if (won && more)
               FilledButton(onPressed: _next, child: const Text('Next Level')),
             if (!won &&
                 !_practice &&

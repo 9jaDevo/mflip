@@ -16,6 +16,8 @@ class Store implements WalletGateway, ReceiptLookup, PurchaseCatalog {
       active = false,
       expired = false,
       empty = false;
+  bool annual = false, cancelled = false, lifetime = false;
+  String? checkedProduct;
   int orders = 0, restores = 0, claims = 0;
   PurchaseState outcome = PurchaseState.pendingVerification;
   ReceiptState status = ReceiptState.pending;
@@ -47,10 +49,11 @@ class Store implements WalletGateway, ReceiptLookup, PurchaseCatalog {
   @override
   Future<ReceiptState> purchaseStatus(
     String uid,
-    ShopProduct product,
+    String productId,
     String transaction,
   ) async {
     expect(transaction, 'receipt');
+    checkedProduct = productId;
     return status;
   }
 
@@ -67,7 +70,11 @@ class Store implements WalletGateway, ReceiptLookup, PurchaseCatalog {
       'passExpired': expired,
       'owned': [if (restores > 0) ShopProduct.starter.id],
       'boosters': <String, Object?>{},
-      'suppressForcedAds': active,
+      'suppressForcedAds': active || annual || lifetime,
+      'annualActive': annual,
+      'annualCancelled': cancelled,
+      'annualUntil': annual ? DateTime.utc(2099).millisecondsSinceEpoch : null,
+      'permanentAdSuppression': lifetime,
       'vaultPassUntil': active
           ? DateTime.utc(2099).millisecondsSinceEpoch
           : null,
@@ -95,12 +102,19 @@ void main() {
     bool loading = false,
     int coins = 500,
     bool withCatalog = true,
+    bool legacyPending = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360, 800);
     addTearDown(tester.view.reset);
     final saves = SaveSession(null, null)
       ..identity = (uid: 'qa', provider: 'anonymous');
+    if (legacyPending) {
+      saves.transactions['shopPending:qa'] = {
+        'sku': 'starter',
+        'transaction': 'receipt',
+      };
+    }
     final session = MonetizationSession(
       saves,
       ads: AdMobService(enabled: false, ios: false),
@@ -162,6 +176,42 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets(
+    'annual offer uses localized price and never offers legacy purchase',
+    (tester) async {
+      await show(tester);
+      expect(find.text('mFlip Ad-Free'), findsOneWidget);
+      expect(find.text('Subscribe · ₦2,000 / year'), findsOneWidget);
+      expect(find.byKey(const ValueKey('mflip_remove_ads')), findsNothing);
+    },
+  );
+  testWidgets('verified cancellation retains access through period end', (
+    tester,
+  ) async {
+    store
+      ..annual = true
+      ..cancelled = true;
+    await show(tester);
+    expect(find.textContaining('ACTIVE · Ends'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('buy-annual')))
+          .onPressed,
+      isNull,
+    );
+  });
+  testWidgets('lifetime owner cannot repurchase annual access', (tester) async {
+    store.lifetime = true;
+    await show(tester);
+    expect(find.text('PERMANENT ACCESS'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('buy-annual')))
+          .onPressed,
+      isNull,
+    );
+  });
+
   testWidgets('long local balance has separate space at every breakpoint', (
     tester,
   ) async {
@@ -176,6 +226,43 @@ void main() {
       checkHeader(tester, balance);
     }
   });
+  testWidgets('revised starter shows retained items and verifies the new SKU', (
+    tester,
+  ) async {
+    await show(tester);
+    expect(find.byKey(const ValueKey('mflip_starter_pack')), findsNothing);
+    expect(
+      find.text(
+        '1,000 coins · 3 Flash Peeks · 2 Relic Magnets\n1 hour of unlimited keys',
+      ),
+      findsOneWidget,
+    );
+    await tap(tester, find.byKey(const ValueKey('buy-starter')));
+    expect(store.checkedProduct, 'mflip_starter_pack_v2');
+    expect(find.text('Subscribe · ₦2,000 / year'), findsOneWidget);
+  });
+
+  testWidgets('legacy starter pending receipt still uses the original SKU', (
+    tester,
+  ) async {
+    store
+      ..status = ReceiptState.verified
+      ..lifetime = true;
+    await show(tester, legacyPending: true);
+    expect(store.checkedProduct, 'mflip_starter_pack');
+    expect(
+      find.text('Purchase verified · Starter Vault Bundle'),
+      findsOneWidget,
+    );
+    expect(find.text('PERMANENT ACCESS'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('buy-annual')))
+          .onPressed,
+      isNull,
+    );
+  });
+
   testWidgets('all localized offers fit portrait and landscape', (
     tester,
   ) async {

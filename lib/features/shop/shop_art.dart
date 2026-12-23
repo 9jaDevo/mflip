@@ -151,7 +151,7 @@ class _Relief extends CustomPainter {
           star(0, 5, 19, bright, rays: i == 0 ? 6 : 4);
           canvas.restore();
         }
-      case ShopProduct.removeAds:
+      case ShopProduct.annual:
         final shield = Path()
           ..moveTo(80, 10)
           ..lineTo(129, 30)
