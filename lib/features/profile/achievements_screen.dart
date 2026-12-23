@@ -91,7 +91,8 @@ class ScoreBar extends StatelessWidget {
 }
 
 class AchievementsScreen extends StatefulWidget {
-  const AchievementsScreen(this.items, {super.key});
+  const AchievementsScreen(this.items, {super.key, this.onShare});
+  final ValueChanged<Achievement>? onShare;
   final List<AchievementProgress> items;
   @override
   State<AchievementsScreen> createState() => _AchievementsScreenState();
@@ -228,6 +229,20 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
+                                        if (p.unlocked &&
+                                            widget.onShare != null)
+                                          TextButton.icon(
+                                            onPressed: () =>
+                                                widget.onShare!(p.achievement),
+                                            icon: const Icon(
+                                              Icons.ios_share,
+                                              size: 17,
+                                            ),
+                                            label: const Text('Share badge'),
+                                            style: TextButton.styleFrom(
+                                              foregroundColor: jade,
+                                            ),
+                                          ),
                                       ],
                                     ),
                                   ),
@@ -250,7 +265,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
 
 /// Only fresh local unlock events enter this queue. Never replay the save.
 class UnlockNotice extends StatefulWidget {
-  const UnlockNotice(this.pending, {super.key});
+  const UnlockNotice(this.pending, {super.key, this.onShare});
+  final ValueChanged<Achievement>? onShare;
   final List<Achievement> pending;
   @override
   State<UnlockNotice> createState() => _UnlockNoticeState();
@@ -289,6 +305,7 @@ class _UnlockNoticeState extends State<UnlockNotice> {
     final a = item;
     if (a == null) return const SizedBox.shrink();
     return IgnorePointer(
+      ignoring: widget.onShare == null,
       child: Semantics(
         liveRegion: true,
         child: TweenAnimationBuilder<double>(
@@ -339,6 +356,13 @@ class _UnlockNoticeState extends State<UnlockNotice> {
                       ],
                     ),
                   ),
+                  if (widget.onShare != null)
+                    IconButton(
+                      tooltip: 'Share badge',
+                      color: jade,
+                      onPressed: () => widget.onShare!(a),
+                      icon: const Icon(Icons.ios_share),
+                    ),
                 ],
               ),
             ),

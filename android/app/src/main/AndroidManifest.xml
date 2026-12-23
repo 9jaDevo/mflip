@@ -60,6 +60,9 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <provider android:name=".CardProvider" android:authorities="${applicationId}.cards"
+            android:exported="false" android:grantUriPermissions="true" />
+        <receiver android:name=".CardChosen" android:exported="false" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -67,6 +70,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.SEND"/>
+            <data android:mimeType="image/png"/>
+        </intent>
         <package android:name="com.android.vending" />
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

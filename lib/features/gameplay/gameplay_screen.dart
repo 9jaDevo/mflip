@@ -35,11 +35,14 @@ import '../profile/achievements.dart';
 import '../profile/achievements_screen.dart';
 import '../profile/player_profile.dart';
 import '../profile/seasonal_title_badge.dart';
+import '../profile/seasonal_titles.dart';
 import '../retention/daily_vault_screen.dart';
 import '../retention/vault_status.dart';
 import '../saga_map/saga_map_screen.dart';
 import '../settings/account_preferences.dart';
 import '../settings/monetization_qa_panel.dart';
+import '../share/preview.dart';
+import '../share/share_card.dart';
 import '../shop/shop_screen.dart';
 import '../sponsors/sponsor_experience.dart';
 import 'boss_encounter_fixture.dart';
@@ -295,6 +298,117 @@ class _GameplayScreenState extends State<GameplayScreen>
     );
   }
 
+  bool _openingCard = false;
+  Future<void> _card({
+    Achievement? badge,
+    SeasonalAward? award,
+    RunResult? result,
+  }) async {
+    final save = widget.saves;
+    if (_openingCard || save == null || save.deletionPending) return;
+    final uid = save.identity?.uid;
+    final run = result == null ? null : _game.run;
+    final issued = Stopwatch()..start();
+    final snapshot = uid != null && uid == _verifiedProfileOwner
+        ? _verifiedProfile
+        : null;
+    bool visible(SeasonalAward a) =>
+        snapshot != null &&
+        a.visibleAt(
+          snapshot.clock.now,
+          humor: save.transactions['titleHumor'] != false,
+        );
+    final active = award ?? snapshot?.status.titles.where(visible).firstOrNull;
+    String? url;
+    bool valid() =>
+        mounted &&
+        (url == null || issued.elapsed < const Duration(days: 7)) &&
+        identical(widget.saves, save) &&
+        !save.deletionPending &&
+        save.identity?.uid == uid &&
+        (active == null || visible(active)) &&
+        (badge == null || badge.unlocked(save.progress.achievements));
+    if (!valid()) return;
+    _openingCard = true;
+    try {
+      final kind = badge != null
+          ? CardKind.achievement
+          : award != null
+          ? CardKind.title
+          : run == null
+          ? CardKind.profile
+          : run.boss != null
+          ? CardKind.boss
+          : CardKind.record;
+      if (run != null && result != null && run.ranked && uid != null) {
+        final client = _challengeClient;
+        if (client != null) {
+          try {
+            final value = await issueChallenge(
+              client,
+              uid,
+              run,
+              result.pairPoints,
+              publicAlias(null),
+            ).timeout(const Duration(seconds: 8));
+            if (canonicalChallenge(value)) url = value;
+          } on Object {
+            /* Image-only sharing stays available offline. */
+          }
+        }
+      }
+      if (!mounted ||
+          !valid() ||
+          (run != null &&
+              (ModalRoute.of(context)?.isCurrent != true ||
+                  !identical(_game.run, run) ||
+                  _game.result == null))) {
+        return;
+      }
+      final card = ShareCard(
+        kind: kind,
+        level: run?.level.levelId ?? save.progress.current,
+        chapter: run?.level.chapter ?? save.progress.currentChapter,
+        earned: save.progress.achievements,
+        boss: run?.boss,
+        achievement: badge,
+        title: active?.title,
+        score: result?.total,
+        stars: result?.stars,
+        combo: run?.maxCombo,
+        assisted: run != null && !run.ranked,
+        url: url,
+      );
+      final occurrence = DateTime.now().microsecondsSinceEpoch.toString();
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CardPreview(
+            card: card,
+            valid: valid,
+            generated: () => MobileTelemetry.events
+                .emit(TelemetryEvent.share_card_generated, {
+                  'trigger_screen': kind.name,
+                  if (active != null) 'active_title': active.title.name,
+                }, occurrence: occurrence),
+            handoff: () async {
+              if (!valid() ||
+                  Achievement.flexStarter.unlocked(
+                    save.progress.achievements,
+                  )) {
+                return;
+              }
+              _achievements?.brandedShareCompleted();
+              await save.persist();
+            },
+          ),
+        ),
+      );
+    } finally {
+      _openingCard = false;
+    }
+  }
+
   Future<void> _profile() async {
     final save = widget.saves;
     if (save == null) return;
@@ -302,6 +416,9 @@ class _GameplayScreenState extends State<GameplayScreen>
       context,
       MaterialPageRoute(
         builder: (_) => PlayerProfile(
+          shareProfile: () => _card(),
+          shareBadge: (a) => _card(badge: a),
+          shareTitle: (a) => _card(award: a),
           onInvite: _invite,
           save: save,
           account: () => _gamingStatus,
@@ -1944,7 +2061,7 @@ class _GameplayScreenState extends State<GameplayScreen>
             SafeArea(
               child: Align(
                 alignment: Alignment.topCenter,
-                child: UnlockNotice(_notices),
+                child: UnlockNotice(_notices, onShare: (a) => _card(badge: a)),
               ),
             ),
           if (_intro)
@@ -2370,13 +2487,24 @@ class _GameplayScreenState extends State<GameplayScreen>
           children: [
             if (won &&
                 _daily == null &&
+                !_practice &&
+                widget.saves != null &&
+                (_game.run!.level.isBoss ||
+                    (_game.run!.ranked && _game.newHighScore)))
+              OutlinedButton.icon(
+                onPressed: () => _card(result: result),
+                icon: const Icon(Icons.ios_share),
+                label: const Text('Share card'),
+              ),
+            if (won &&
+                _daily == null &&
                 _game.run!.ranked &&
                 (_game.newHighScore || _game.run!.level.isBoss))
               ShareChallenge(
                 key: ObjectKey(_game.run!),
                 run: _game.run!,
                 points: result.pairPoints,
-                name: widget.saves?.displayName ?? 'VaultHunter',
+                name: publicAlias(null),
                 uid: widget.saves?.identity?.uid,
                 client: _challengeClient,
               ),

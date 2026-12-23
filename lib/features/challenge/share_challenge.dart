@@ -9,6 +9,22 @@ Uri shareUri(bool whatsapp, String link, String copy) => whatsapp
     ? Uri.https('wa.me', '/', {'text': '$copy $link'})
     : Uri.https('twitter.com', '/intent/tweet', {'text': copy, 'url': link});
 
+Future<String> issueChallenge(
+  FirebaseWalletClient client,
+  String uid,
+  GameStateMachine run,
+  int points,
+  String name,
+) => client.createChallenge(uid, {
+  'level': run.level.levelId,
+  'seed': run.seed,
+  'points': points,
+  'combo': run.maxCombo,
+  'misses': run.misses,
+  'name': name,
+  'version': run.level.rules,
+});
+
 class ShareChallenge extends StatefulWidget {
   const ShareChallenge({
     super.key,
@@ -55,15 +71,7 @@ class _ShareChallengeState extends State<ShareChallenge> {
       final run = widget.run;
       final url =
           link ??
-          await client.createChallenge(uid, {
-            'level': run.level.levelId,
-            'seed': run.seed,
-            'points': widget.points,
-            'combo': run.maxCombo,
-            'misses': run.misses,
-            'name': widget.name,
-            'version': run.level.rules,
-          });
+          await issueChallenge(client, uid, run, widget.points, widget.name);
       if (!mounted || widget.uid != uid) return;
       link = url;
       final copy =

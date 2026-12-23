@@ -12,6 +12,7 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import '../data/cloud/cloud_sync_service.dart';
 import '../data/local/atomic_save_repository.dart';
 import '../data/local/save_session.dart';
+import 'card_export.dart' show clearCard;
 import 'device_platform.dart';
 import 'monetization/wallet_client.dart';
 
@@ -140,6 +141,7 @@ final class AccountLifecycle {
     if (repository is! AtomicSaveRepository) {
       throw StateError('Local save unavailable');
     }
+    await clearCard();
     final previous = await repository.deletionProof();
     final user = Firebase.apps.isEmpty
         ? null

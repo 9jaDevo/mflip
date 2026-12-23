@@ -26,6 +26,25 @@ import UserNotifications
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
     if let controller = window?.rootViewController as? FlutterViewController {
+      FlutterMethodChannel(name: "mflip/cards", binaryMessenger: controller.binaryMessenger)
+        .setMethodCallHandler { [weak controller] call, result in
+          guard call.method == "share", let args = call.arguments as? [String: Any],
+                let bytes = args["png"] as? FlutterStandardTypedData,
+                let caption = args["caption"] as? String, let image = UIImage(data: bytes.data),
+                let host = controller, host.presentedViewController == nil else {
+            result("unavailable")
+            return
+          }
+          let sheet = UIActivityViewController(activityItems: [image, caption], applicationActivities: nil)
+          sheet.popoverPresentationController?.sourceView = host.view
+          sheet.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+          sheet.completionWithItemsHandler = { kind, done, _, error in
+            let social = [UIActivity.ActivityType.message, .mail, .postToTwitter, .postToFacebook]
+            let eligible = kind.map { social.contains($0) || !$0.rawValue.hasPrefix("com.apple.") } ?? false
+            result(error != nil ? "failed" : !done ? "cancelled" : eligible ? "handoff" : "completed")
+          }
+          host.present(sheet, animated: true)
+        }
       FlutterMethodChannel(name: "mflip/invite", binaryMessenger: controller.binaryMessenger)
         .setMethodCallHandler { [weak controller] call, result in
           guard call.method == "share", let text = call.arguments as? String,

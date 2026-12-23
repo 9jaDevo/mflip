@@ -132,6 +132,13 @@ class VaultArt extends StatelessWidget {
   final int tier;
   final Color metal;
   final double size;
+  void paintOn(Canvas canvas, Offset center) {
+    canvas.save();
+    canvas.translate(center.dx - size / 2, center.dy - size / 2);
+    _Engraving(id, tier, metal).paint(canvas, Size.square(size));
+    canvas.restore();
+  }
+
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(

@@ -27,8 +27,15 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!CardExport.result(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        CardExport.bind(this, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mflip/cards"))
         PlatformGames(this).register(flutterEngine.dartExecutor.binaryMessenger)
         if (intent.action == Intent.ACTION_VIEW) eventLink = intent.dataString
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mflip/invite")

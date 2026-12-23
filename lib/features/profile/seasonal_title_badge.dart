@@ -19,7 +19,9 @@ class TitleFlair extends StatefulWidget {
     required this.awards,
     required this.humor,
     this.compact = false,
+    this.onShare,
   });
+  final ValueChanged<SeasonalAward>? onShare;
   final TitleClock clock;
   final List<SeasonalAward> awards;
   final bool humor, compact;
@@ -89,6 +91,13 @@ class _TitleFlairState extends State<TitleFlair> {
                   ],
                 ),
               ),
+              if (widget.onShare != null)
+                IconButton(
+                  tooltip: 'Share title',
+                  color: jade,
+                  onPressed: () => widget.onShare!(award),
+                  icon: const Icon(Icons.ios_share),
+                ),
             ],
           ),
         ),

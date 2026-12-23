@@ -5,8 +5,10 @@ import '../../services/monetization/wallet_client.dart';
 import '../../services/platform_games/platform_games.dart';
 import '../desktop_panel.dart';
 import 'achievement_tracker.dart';
+import 'achievements.dart';
 import 'achievements_screen.dart';
 import 'seasonal_title_badge.dart';
+import 'seasonal_titles.dart';
 import 'vault_art.dart';
 
 typedef ProfileSnapshot = ({RetentionStatus status, TitleClock clock});
@@ -26,12 +28,18 @@ class PlayerProfile extends StatefulWidget {
   const PlayerProfile({
     super.key,
     this.onInvite,
+    this.shareProfile,
+    this.shareTitle,
+    this.shareBadge,
     required this.save,
     required this.snapshot,
     required this.account,
     required this.manage,
     required this.refresh,
   });
+  final VoidCallback? shareProfile;
+  final ValueChanged<SeasonalAward>? shareTitle;
+  final ValueChanged<Achievement>? shareBadge;
   final VoidCallback? onInvite;
   final SaveSession save;
   final ProfileSnapshot? Function() snapshot;
@@ -100,8 +108,16 @@ class _PlayerProfileState extends State<PlayerProfile> {
           if (snapshot != null)
             TitleFlair(
               clock: snapshot.clock,
+              onShare: widget.shareTitle,
               awards: snapshot.status.titles,
               humor: save.transactions['titleHumor'] != false,
+            ),
+          if (widget.shareProfile != null)
+            TextButton.icon(
+              onPressed: widget.shareProfile,
+              icon: const Icon(Icons.ios_share),
+              label: const Text('Share profile'),
+              style: TextButton.styleFrom(foregroundColor: jade),
             ),
           const Divider(height: 26, color: Colors.white24),
           Wrap(
@@ -169,7 +185,10 @@ class _PlayerProfileState extends State<PlayerProfile> {
             ),
             onPressed: () => Navigator.push<void>(
               context,
-              MaterialPageRoute(builder: (_) => AchievementsScreen(items)),
+              MaterialPageRoute(
+                builder: (_) =>
+                    AchievementsScreen(items, onShare: widget.shareBadge),
+              ),
             ),
             icon: const Icon(Icons.workspace_premium_outlined),
             label: const Text(

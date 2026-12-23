@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../engine/fsm/game_state_machine.dart';
 import '../../game/components/vault_art.dart';
 import '../../game/mflip_game.dart';
+import '../share/preview.dart';
+import '../share/share_card.dart';
 import 'challenge.dart';
 
 const _gold = Color(0xffffd588), _mint = Color(0xff77ecd1);
@@ -206,6 +208,24 @@ class _BrowserGameState extends State<BrowserGame> {
                       score('You', result.pairPoints, _mint),
                     ],
                   ),
+                  if (won && !c.practice)
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CardPreview(
+                            card: ShareCard(
+                              kind: CardKind.browser,
+                              level: c.level.levelId,
+                              chapter: c.level.chapter,
+                              score: result.pairPoints,
+                              combo: game.run!.maxCombo,
+                            ),
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.ios_share),
+                      label: const Text('Share card'),
+                    ),
                   if (!c.practice)
                     const Text(
                       'Match points only • Unverified reference',
