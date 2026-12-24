@@ -1,0 +1,35 @@
+{
+  "name": "website",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "node kit.mjs && next build --webpack",
+    "preview": "serve out -l tcp://127.0.0.1:4127 --no-clipboard",
+    "verify": "node verify.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "gsap": "^3.15.1",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
+  },
+  "private": true,
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "@axe-core/playwright": "^4.14.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/three": "^0.188.0",
+    "adm-zip": "^0.6.1",
+    "ffmpeg-static": "^5.3.0",
+    "lighthouse": "^13.9.1",
+    "playwright": "^1.66.1",
+    "serve": "^14.2.8",
+    "sharp": "^0.35.6",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2"
+  }
+}

@@ -90,3 +90,38 @@ jobs:
           curl --silent --show-error --retry 30 --retry-delay 1 --retry-connrefused \
             "http://$FIRESTORE_EMULATOR_HOST/" -o /dev/null
           npm test
+
+  website-build:
+    name: Website static export
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build static production website
+        run: npm run build
+
+      - name: Verify static routes and hosting files
+        run: |
+          for route in about account-deletion game partners press privacy support terms; do
+            test -s "out/$route/index.html"
+          done
+          for file in index.html 404.html .htaccess robots.txt sitemap.xml mflip-press.zip; do
+            test -s "out/$file"
+          done

@@ -1,0 +1,665 @@
+.magic,
+.door,
+.columns,
+.orbit {
+  display: none;
+}
+.cinema .journey {
+  height: 285svh;
+  position: relative;
+}
+.cinema .prologue {
+  height: 495svh;
+}
+.cinema .treasury {
+  height: 225svh;
+}
+.cinema .stage {
+  height: 100svh;
+  position: sticky;
+  top: 0;
+  overflow: clip;
+  isolation: isolate;
+  perspective: 1600px;
+}
+.cinema .hero,
+.cinema .world,
+.cinema .prologue #play {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  margin: 0;
+}
+.cinema .hero {
+  padding: 88px 0 36px;
+}
+.cinema .hero.scrubbing .float {
+  animation: none;
+  translate: none;
+}
+.scrubbing :is(.lid, .chest, .jewel, .float, .treasure) {
+  transition: none;
+}
+.scrubbing .treasure {
+  display: none;
+}
+.cinema .prologue #play {
+  padding: 0 8%;
+  gap: 5%;
+}
+.cinema .shot {
+  width: min(39vh, 370px);
+}
+.cinema .prologue .step button {
+  padding: 10px 0;
+}
+.cinema .magic,
+.cinema .columns {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.magic > * {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+}
+.magic i {
+  height: 4vmin;
+  width: 6px;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  background: linear-gradient(#fff5da, #fb9b21, transparent);
+}
+.magic .flying {
+  translate: none;
+  width: 39vmin;
+  filter: drop-shadow(0 0 18px #ffbc31);
+}
+.halo {
+  width: 92vmin;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(#fdd26a46 0deg, transparent 3deg 10deg),
+    radial-gradient(
+      closest-side,
+      #fff4c6,
+      #f79e2b88 30%,
+      #c636be38 60%,
+      transparent
+    );
+  mask-image: radial-gradient(closest-side, black 18%, transparent 99%);
+  mix-blend-mode: screen;
+}
+.cinema .world {
+  padding: 0;
+  isolation: isolate;
+}
+.cinema .world picture {
+  inset: 0;
+}
+.cinema .world:nth-child(2) {
+  clip-path: circle(0vmax at 50% 50%);
+  background: #0d0b24;
+}
+.columns {
+  z-index: -1;
+}
+.columns i {
+  position: absolute;
+  inset: -6% auto -6% -3%;
+  width: 10%;
+  background: linear-gradient(
+    90deg,
+    #120d18 10%,
+    #3c2733 47%,
+    #342126 58%,
+    #120b14 93%,
+    #b48049
+  );
+  box-shadow: 0 0 65px #0f0415;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 14%,
+    85% 21%,
+    85% 81%,
+    100% 89%,
+    100% 100%,
+    0 100%
+  );
+}
+.columns i:before {
+  content: "";
+  position: absolute;
+  inset: 10% 0;
+  border-block: 4vmin double #bc884c63;
+  background: repeating-linear-gradient(
+    transparent 0 12vh,
+    #fed78329 12.1vh 12.3vh
+  );
+}
+.columns i:after {
+  content: "◇  ◈  ✦  ◇  ◈";
+  position: absolute;
+  inset: 30% auto 10% 48%;
+  color: #f5b957ad;
+  font: 3vmin Georgia;
+  writing-mode: vertical-rl;
+  letter-spacing: 2vmin;
+}
+.columns i + i {
+  right: -3%;
+  left: auto;
+  scale: -1 1;
+}
+.world:nth-child(2) .columns {
+  filter: hue-rotate(172deg);
+}
+.cinema .door {
+  transform: scale(0);
+}
+.cinema .door,
+.cinema .orbit {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 30vmax;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.dial {
+  position: absolute;
+  inset: -5%;
+  border-radius: 50%;
+  border: 0.35vmax double #ffe1a0;
+  box-shadow:
+    inset 0 0 18px #ffd569,
+    0 0 40px #ffac28;
+  background: repeating-conic-gradient(
+    #ffe18a 0deg 1deg,
+    transparent 1deg 5deg
+  );
+  mask-image: radial-gradient(closest-side, transparent 89%, black 90%);
+}
+.inner {
+  inset: 1%;
+  border-color: #9cffff;
+  box-shadow: inset 0 0 14px #40fce8;
+  background: repeating-conic-gradient(
+    #66fbea 0deg 2deg,
+    transparent 2deg 16deg
+  );
+}
+.cinema .treasury .stage {
+  display: grid;
+  align-items: center;
+  padding: 0;
+}
+.cinema .orbit {
+  z-index: -1;
+  width: 62vmin;
+  opacity: 0.32;
+  mask-image: linear-gradient(transparent, black 50%, transparent);
+}
+.cinema .medals {
+  margin-top: 4vh;
+}
+.cinema .medals figure {
+  width: min(20%, 28vh);
+}
+.cinema .medals img {
+  clip-path: polygon(50% 0, 99% 15%, 99% 85%, 50% 100%, 1% 85%, 1% 15%);
+}
+@media (max-width: 900px) {
+  .cinema .hero .actions {
+    padding-bottom: min(87vw, 47svh);
+  }
+  .cinema .scene {
+    height: min(104vw, 56svh);
+  }
+  .cinema .painting {
+    width: min(184.79vw, 99.5svh);
+    left: 50%;
+    translate: -74% -50%;
+  }
+  .cinema .prologue #play {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 6%;
+    gap: 10px;
+    text-align: center;
+  }
+  .cinema #play h2 {
+    font-size: clamp(32px, 5svh, 50px);
+    margin: 8px auto;
+  }
+  .cinema #play > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .cinema #play > div > * {
+    width: 100%;
+  }
+  .cinema #play > div > p,
+  .cinema #play .step span,
+  .cinema #play .step b,
+  .cinema #play figcaption {
+    display: none;
+  }
+  .cinema #play .step {
+    width: auto;
+    border: none;
+  }
+  .cinema #play .step button {
+    font: 700 clamp(12px, 3.1vw, 17px) var(--manrope);
+    min-height: 44px;
+    padding: 5px 7px;
+  }
+  .cinema #play .step p {
+    position: absolute;
+    inset: auto 6%;
+    margin: 0 auto;
+    font-size: 14px;
+  }
+  .cinema #play .shot {
+    margin: 68px auto 0;
+    width: min(31svh, 65vw);
+  }
+  .cinema .sample {
+    margin-top: 6px;
+  }
+  .cinema .sample [role="status"] {
+    line-height: 1.35;
+  }
+  .cinema .world {
+    padding-bottom: 9vh;
+  }
+  .cinema .treasury h2 {
+    font-size: clamp(33px, 5svh, 62px);
+    margin: 10px auto;
+  }
+  .cinema .treasury p {
+    font-size: 15px;
+    margin: 8px auto;
+  }
+  .cinema .medals figure {
+    width: min(40vw, 19svh);
+    margin: auto;
+  }
+  .cinema .medals {
+    gap: 1vh;
+    margin: 2vh auto;
+  }
+  .cinema .inspect {
+    margin-top: 12px;
+    font-size: 14px;
+  }
+  .cinema .flying {
+    width: 53vmin;
+  }
+}
+
+.astral {
+  display: none;
+}
+.cinema .astral {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 100vmax;
+  aspect-ratio: 1;
+  z-index: -2;
+  background: radial-gradient(
+    closest-side,
+    #fde281,
+    #a348c4 20%,
+    #461467 39%,
+    transparent 76%
+  );
+}
+.astral .dial {
+  inset: 15%;
+  opacity: 0.42;
+}
+.astral .inner {
+  inset: 23%;
+  opacity: 0.35;
+}
+.cinema .magic i {
+  visibility: hidden;
+}
+.cinema .scrubbing .scene {
+  mask-image: none;
+}
+.cinema .medals figure {
+  mix-blend-mode: screen;
+}
+.cinema .medals button {
+  background: transparent;
+}
+.cinema .shot > img {
+  animation: turn 0.48s ease-out;
+}
+@keyframes turn {
+  from {
+    transform: perspective(850px) rotateY(55deg) translateX(16%);
+    opacity: 0.55;
+  }
+}
+@media (max-width: 900px) {
+  .cinema #play > div {
+    position: relative;
+  }
+  .cinema #play .step p {
+    inset: 100% 0 auto 0;
+    max-width: 100%;
+  }
+  .cinema .hero {
+    align-content: start;
+    padding-top: max(100px, 12svh);
+  }
+  .cinema .scene {
+    bottom: 1%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sample button:last-child[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid #ffdc72;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: pair-flash 0.72s ease-out both;
+  }
+  @keyframes pair-flash {
+    from {
+      transform: scale(0.35);
+      box-shadow: 0 0 18px 5px #ffd667;
+    }
+    to {
+      transform: scale(1.65);
+      opacity: 0;
+    }
+  }
+}
+
+.armour,
+.ward,
+.spark {
+  display: none;
+}
+.cinema .encounter {
+  height: 218svh;
+}
+.cinema .encounter .stage,
+.cinema .finale .stage {
+  display: grid;
+  place-items: center;
+}
+.cinema .encounter .stage {
+  background: radial-gradient(ellipse, #472055, transparent 67%);
+}
+.cinema .encounter .split,
+.cinema .finale .split {
+  padding: 0;
+}
+.cinema .sentinel {
+  position: relative;
+  isolation: isolate;
+}
+.cinema .sentinel picture {
+  display: block;
+  overflow: hidden;
+  border-radius: 24px;
+}
+.cinema .sentinel img {
+  width: 100%;
+  height: auto;
+}
+.cinema .armour,
+.cinema .ward,
+.cinema .spark {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cinema .sentinel {
+  mask-image: radial-gradient(
+    ellipse closest-side at 50% 40%,
+    black var(--edge, 24%),
+    transparent calc(var(--edge, 24%) + 65%)
+  );
+}
+.cinema .ward {
+  background: repeating-linear-gradient(
+    108deg,
+    transparent 0 9%,
+    #ffc56c36 12%,
+    transparent 21%
+  );
+  mix-blend-mode: screen;
+}
+.cinema .armour {
+  mask-image: radial-gradient(
+    ellipse 60% 84% at 50% 19%,
+    transparent calc(var(--shine) - 36%),
+    black var(--shine),
+    transparent calc(var(--shine) + 25%)
+  );
+  filter: brightness(1.38) saturate(1.3);
+}
+.cinema .eyes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(
+      ellipse 4% 2.8% at 47% 20%,
+      #fff,
+      #48ffea99 28%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 4% 2.8% at 54% 20%,
+      #fff,
+      #48ffea99 28%,
+      transparent
+    );
+}
+.cinema .spark {
+  background:
+    radial-gradient(circle at 51% 58%, #fff 1%, #ffc854bb 5%, transparent 26%),
+    linear-gradient(transparent 57%, #ffe794 58%, transparent 59%);
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(ellipse, black 17%, transparent 72%);
+}
+.cinema .finale {
+  height: 280svh;
+}
+.cinema .finale .stage {
+  background: radial-gradient(ellipse at 65% 56%, #0d555f, transparent 54%);
+}
+.cinema .finale .social,
+.cinema .finale .closing {
+  grid-area: 1/1;
+}
+.cinema .closing {
+  align-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+.cinema .cards {
+  width: min(100%, 72svh);
+  margin: auto;
+}
+.cinema .cards img:first-child {
+  border: 5px solid #262334;
+  box-shadow:
+    0 0 0 2px #ffd594,
+    0 1.6rem 2rem #0007;
+}
+.cinema .cards img:nth-child(2) {
+  box-shadow: 0 12px 35px #04001977;
+}
+.cinema .social,
+.cinema .encounter .split {
+  max-width: 180svh;
+}
+.cinema + footer .giant {
+  background-image: linear-gradient(
+    118deg,
+    #d18a30,
+    #ffcd63 34%,
+    #fffbe0 48%,
+    #ffcb50 53%,
+    #c58036 72%
+  );
+  background-size: 240% 100%;
+}
+@media (max-width: 900px) {
+  .cinema .encounter figure {
+    width: min(97%, 48svh);
+    margin: auto;
+  }
+  .cinema :is(.social, .encounter .split) {
+    text-align: center;
+    gap: 2.8svh;
+  }
+  .cinema :is(.social, .encounter, .closing) h2 {
+    font-size: clamp(38px, 6.4svh, 64px);
+    margin: 10px auto;
+  }
+  .cinema :is(.social, .encounter, .closing) p {
+    font-size: clamp(14px, 1.95svh, 18px);
+    margin: 8px auto;
+  }
+  .cinema .cards {
+    width: min(96%, 43svh);
+  }
+}
+
+.cinema
+  :is(
+    .encounter figcaption,
+    .encounter .split > div > *,
+    .social > div > *,
+    .cards figcaption,
+    .closing .wrap > :not(ul),
+    .closing li
+  ) {
+  opacity: 0;
+}
+.cinema .encounter .split > div > a {
+  display: inline-block;
+}
+
+/* Reserve the same opening frame before the typeface and scroll controller load. */
+@media (max-width: 900px) and (min-height: 690px) and (prefers-reduced-motion: no-preference) {
+  .prologue .hero {
+    align-content: start;
+    padding-top: max(100px, 12svh);
+    min-height: 100svh;
+  }
+  .prologue .hero p {
+    min-height: 4.95em;
+    max-width: 288px;
+  }
+  .prologue .hero .actions {
+    padding-bottom: min(87vw, 47svh);
+  }
+  .prologue .scene {
+    height: min(104vw, 56svh);
+    bottom: 1%;
+  }
+  .prologue .painting {
+    width: min(184.79vw, 99.5svh);
+    left: 50%;
+    translate: -74% -50%;
+  }
+}
+
+.cinema .sample button:first-child img:nth-child(2) {
+  visibility: hidden;
+}
+.cinema .world .haze {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  z-index: -1;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse 32% 8% at 42% 70%, #ffb94c60, transparent),
+    linear-gradient(114deg, transparent 45%, #ffefc22e 47%, transparent 54%);
+}
+.cinema .world:nth-child(2) .haze {
+  background:
+    radial-gradient(ellipse 38% 7% at 52% 72%, #42ffee66, transparent),
+    radial-gradient(ellipse 9% 54% at 71% 38%, #23beff45, transparent);
+}
+.cinema .medals button {
+  position: relative;
+  --metal: #ffb074;
+}
+.cinema .medals figure:nth-child(2) button {
+  --metal: #d9e7ff;
+}
+.cinema .medals figure:nth-child(3) button {
+  --metal: #ffe486;
+}
+.cinema .medals figure:nth-child(4) button {
+  --metal: #8afffa;
+}
+.cinema .medals button:after {
+  content: "";
+  position: absolute;
+  inset: 0 0 20%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  clip-path: polygon(50% 0, 99% 15%, 99% 85%, 50% 100%, 1% 85%, 1% 15%);
+  background: linear-gradient(
+    110deg,
+    transparent calc(var(--glint, -40%) - 24%),
+    var(--metal) var(--glint, -40%),
+    transparent calc(var(--glint, -40%) + 12%)
+  );
+  opacity: 0.6;
+}
+.cinema .closing {
+  clip-path: inset(50% 0);
+  background-size: cover;
+}
+.cinema + footer .giant {
+  transform-style: preserve-3d;
+}
+
+/* A stagger must never paint its later elements in their resting positions first. */
+.cinema .medals figure,
+.cinema .legacy .inspect {
+  opacity: 0;
+}
+@media (min-width: 901px) {
+  .cinema .prologue #play > div > * {
+    opacity: 0;
+  }
+}
+@media (max-width: 900px) {
+  .cinema .prologue #play > div {
+    opacity: 0;
+  }
+}
