@@ -108,6 +108,15 @@ async function clearLedgerPersonalData(db, uid) {
 
 async function clearCompetitionAndSponsorData(db,uid){
   // The tombstone is already committed, so owner-scoped writes are blocked.
+  const workspace=db.collection('sponsorWorkspaces').doc(uid);
+  const campaigns=(await workspace.get()).get('campaigns') ?? {};
+  const sponsorBatch=db.batch();
+  for(const id of Object.keys(campaigns)){
+    sponsorBatch.delete(db.collection('sponsorReviewQueue').doc(id));
+    sponsorBatch.delete(workspace.collection('campaigns').doc(id));
+  }
+  sponsorBatch.delete(workspace);
+  await sponsorBatch.commit();
   for(const group of ['scores','entries']){
     for(;;){
       const page=await db.collectionGroup(group).where('uid','==',uid).limit(100).get();

@@ -135,8 +135,17 @@ export function Motion() {
         motion +
         " and (max-width:900px) and (min-height:690px)",
     );
+    let idle = 0;
+    let timer = 0;
+    const clearStartup = () => {
+      window.removeEventListener("load", schedule);
+      window.removeEventListener("scroll", start);
+      if (idle) window.cancelIdleCallback(idle);
+      clearTimeout(timer);
+    };
     const start = () => {
       if (!available.matches) return;
+      clearStartup();
       available.removeEventListener("change", start);
       Promise.all([import("gsap"), import("gsap/ScrollTrigger")])
         .then(([{ gsap }, { ScrollTrigger }]) => {
@@ -156,9 +165,24 @@ export function Motion() {
           /* Keep the pre-rendered walkthrough when chunks are unavailable. */
         });
     };
+    const schedule = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        idle = window.requestIdleCallback(start, { timeout: 900 });
+      } else {
+        timer = window.setTimeout(start, 120);
+      }
+    };
     available.addEventListener("change", start);
-    start();
+    if (available.matches && innerWidth <= 900 && !location.hash) {
+      // Give the static hero a chance to paint before GSAP measures the page.
+      window.addEventListener("scroll", start, { passive: true });
+      if (document.readyState === "complete") schedule();
+      else window.addEventListener("load", schedule, { once: true });
+    } else {
+      start();
+    }
     return () => {
+      clearStartup();
       available.removeEventListener("change", start);
       active = false;
       dispose();

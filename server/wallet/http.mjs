@@ -10,7 +10,7 @@ import { Competition } from './competition.mjs';
 import { admobEvent, revenueCatEvent } from './providers.mjs';
 
 import { createChallenge } from './challenge.mjs';
-import { serveChallenge } from './challenge_host.mjs';
+import { lookupLimiter, serveChallenge } from './challenge_host.mjs';
 
 import { Sponsors, catalog, flutterwaveSandbox, sponsorAdmin } from './sponsors.mjs';
 import { Events, compiledReplay } from './events.mjs';
@@ -19,10 +19,20 @@ import { dashboard, submitCode } from './referrals.mjs';
 
 const env = process.env;
 const project = env.GCLOUD_PROJECT ?? 'demo-mflip-phase5b';
+const production = env.MFLIP_RUNTIME === 'production';
 const local = !!env.FIRESTORE_EMULATOR_HOST && !!env.FIREBASE_AUTH_EMULATOR_HOST && project.startsWith('demo-');
 const hostedQa = env.MFLIP_ENABLE_ISOLATED_QA === 'true' && project === env.MFLIP_APPROVED_QA_PROJECT &&
   !env.FIRESTORE_EMULATOR_HOST && !env.FIREBASE_AUTH_EMULATOR_HOST;
-if (!local && !hostedQa) throw new Error('Use local Firebase emulators or an explicitly configured isolated QA project');
+if (production) {
+  if (project !== 'mflip-production' ||
+      env.GOOGLE_CLOUD_PROJECT && env.GOOGLE_CLOUD_PROJECT !== project ||
+      Object.keys(env).some(key => /EMULATOR_HOST$/.test(key) && env[key]) ||
+      env.MFLIP_ENABLE_ISOLATED_QA === 'true') {
+    throw new Error('Production requires mflip-production without emulator or isolated QA settings');
+  }
+} else if (!local && !hostedQa) {
+  throw new Error('Use local Firebase emulators or an explicitly configured isolated QA project');
+}
 initializeApp({ projectId: project });
 const db = getFirestore();
 const store = ledgerStore(db);
@@ -72,9 +82,26 @@ function parse(raw) {
   if (!value || Array.isArray(value) || typeof value !== 'object') throw new SettlementError(400, 'invalid body');
   return value;
 }
+const allowProductionRequest = lookupLimiter(120, 1200);
+function productionRoute(req, path) {
+  if (req.method === 'POST') return path === '/campaign-sync' || path === '/challenges';
+  if (req.method !== 'GET') return false;
+  return path.startsWith('/c/') || /^\/(?:favicon\.png|icons\/mflip-(?:192|512)\.png|manifest\.json|main\.dart\.js|flutter_bootstrap\.js|flutter\.js|challenge\.jpg|(?:assets|canvaskit)\/)/.test(path);
+}
 const server = createServer(async (req, res) => {
   try {
     const [path, query = ''] = req.url.split('?');
+    if (path === '/healthz' && req.method === 'GET') {
+      return reply(res, 200, { status: 'ok' });
+    }
+    if (production && !productionRoute(req, path)) {
+      return reply(res, 404, { error: 'route unavailable' });
+    }
+    if (production && (req.method === 'POST' || path.startsWith('/c/')) &&
+        !allowProductionRequest(req.socket.remoteAddress)) {
+      res.setHeader('Retry-After', '60');
+      return reply(res, 429, { error: 'try again later' });
+    }
     if (path === '/providers/admob' && req.method === 'GET') {
       if (!units.size) throw new SettlementError(503, 'SSV disabled');
       const grant = await admobEvent(query);
@@ -218,5 +245,5 @@ const server = createServer(async (req, res) => {
     reply(res, status, { error: status === 503 ? 'temporarily unavailable' : error.message });
   }
 });
-const loopback = local || env.MFLIP_QA_LOOPBACK_ONLY === 'true';
+const loopback = production || local || env.MFLIP_QA_LOOPBACK_ONLY === 'true';
 server.listen(Number(env.PORT ?? 8787), loopback ? '127.0.0.1' : '0.0.0.0');

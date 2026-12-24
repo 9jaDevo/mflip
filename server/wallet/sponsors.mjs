@@ -13,6 +13,7 @@ const packages = Object.freeze({
 export const catalog = () => Object.entries(packages).map(([slot, item]) => ({
   slot, ...item, currency: 'NGN',
 }));
+export const sponsorCategories = ['education','retail','food','technology','culture','other'];
 const check = (condition, message, status = 400) => {
   if (!condition) throw new SettlementError(status, message);
 };
@@ -28,6 +29,10 @@ const key = (value) => {
   return value;
 };
 const prohibited = /\b(gambling|betting|casino|alcohol|tobacco|vape|adult|crypto|scam|porn)\b/i;
+export function checkSponsorContent(business, message, category) {
+  check(sponsorCategories.includes(category) &&
+    !prohibited.test(business + ' ' + message), 'campaign violates sponsor policy');
+}
 export function destination(raw) {
   if (raw == null || raw === '') return null;
   let url;
@@ -129,8 +134,8 @@ export class Sponsors {
     check(Object.hasOwn(packages, input.slot), 'invalid placement');
     const pkg = packages[input.slot], now = this.clock();
     const business = text(input.business, 60), message = text(input.message, 90);
-    check(input.policy === true && ['education','retail','food','technology','culture','other'].includes(input.category)
-      && !prohibited.test(business + ' ' + message), 'campaign violates sponsor policy');
+    check(input.policy === true, 'campaign violates sponsor policy');
+    checkSponsorContent(business, message, input.category);
     check(typeof input.start === 'string' && /^\d{4}-\d\d-\d\d$/.test(input.start), 'invalid start');
     const start = Date.parse(input.start + 'T00:00:00Z');
     check(Number.isFinite(start) && new Date(start).toISOString().slice(0,10) === input.start &&

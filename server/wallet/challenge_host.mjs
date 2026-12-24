@@ -1,5 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { extname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { publicInvite } from './referrals.mjs';
@@ -27,7 +28,10 @@ export function lookupLimiter(perPeer = 60, total = 1200) {
 const allowLookup = lookupLimiter();
 
 const compress = promisify(gzip);
-const root = new URL('../../build/web/', import.meta.url);
+const artifactDirectory = process.env.MFLIP_QA_WEB_ARTIFACT_DIRECTORY;
+const root = artifactDirectory
+  ? new URL('./', pathToFileURL(resolve(artifactDirectory) + '/'))
+  : new URL('../../build/web/', import.meta.url);
 const types = {'.js':'text/javascript','.wasm':'application/wasm','.jpg':'image/jpeg',
   '.json':'application/json','.ttf':'font/ttf','.otf':'font/otf','.png':'image/png','.bin':'application/octet-stream'};
 const cache = new Map();

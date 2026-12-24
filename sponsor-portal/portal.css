@@ -69,3 +69,7 @@ dialog::backdrop{background:#030a10bd}
 #notice{box-shadow:0 2px 18px #0005;border:1px solid #417469;bottom:1rem}
 @media(max-width:850px){nav{gap:1rem;margin:0}.catalog{gap:.7rem}.package{padding-inline:1rem}.package h2{font-size:1.3rem}}
 @media(max-width:700px){nav{display:none}.intro{text-align:left}.catalog{gap:1.1rem}.art{height:185px}.package{padding-inline:1.45rem}.package h2{font-size:1.5rem}.top{gap:.45rem}.brand{gap:.5rem}.brand small{padding-left:.5rem;font-size:.8rem}#account{padding-inline:.8rem}}
+
+[data-access=invite-preview] fieldset{border:0;padding:0;margin:0;min-width:0}
+[data-access=invite-preview] button:disabled{cursor:not-allowed}
+[data-access=invite-preview] .site-link{color:var(--teal);text-underline-offset:.2em}

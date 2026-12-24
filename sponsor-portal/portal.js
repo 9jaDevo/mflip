@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const make=(tag,value)=>{const el=document.createElement(tag);if(value)el.textContent=value;return el;};
 const notice=message=>{$('notice').textContent=message;};
+const invitePreview=document.body.dataset.access==='invite-preview';
 let token='';
 $('account').onclick=()=>{
   if(token){ location.replace('/sponsor-portal/');return; }
@@ -9,8 +10,12 @@ $('account').onclick=()=>{
 };
 $('closeLogin').onclick=()=>$('login').close();
 $('adminLink').onclick=()=>{$('moderation').open=true;};
+for(const button of document.querySelectorAll('[data-invite-sign-in]')){
+  button.addEventListener('click',()=>$('login').showModal());
+}
 $('auth').onsubmit=async event=>{
   event.preventDefault();
+  if(invitePreview)return;
   const form=event.currentTarget;
   const button=event.submitter;
   button.disabled=true;
@@ -27,6 +32,7 @@ $('auth').onsubmit=async event=>{
   finally{form.reset();button.disabled=false;}
 };
 async function request(path,body){
+  if(invitePreview)throw Error('Invited accounts are not enabled yet.');
   if(body && !token){$('login').showModal();throw Error('Sign in to continue.');}
   const response=await fetch('/sponsors/'+path,body?{
     method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
@@ -45,13 +51,14 @@ function run(button,action){
 function onForm(id,action){
   $(id).addEventListener('submit',event=>{
     event.preventDefault();
+    if(invitePreview)return;
     const data=new FormData(event.currentTarget);
     run(event.submitter,()=>action(data));
   });
 }
 const money=amount=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:0}).format(amount);
 let sandbox=false;
-request('catalog').then(data=>{
+if(!invitePreview)request('catalog').then(data=>{
   sandbox=data.sandboxCheckout;
   $('reconcile').hidden=!sandbox;
   for(const pkg of data.packages){
@@ -97,7 +104,7 @@ onForm('payment',async data=>{
 onForm('reconcile',async data=>receipt(await request('reconcile',{id:orderId(),transaction:data.get('transaction')})));
 $('cancel').onclick=()=>run($('cancel'),async()=>receipt(await request('moderate',{id:orderId(),decision:{action:'cancel'}})));
 const query=new URLSearchParams(location.search);
-if(query.has('tx_ref')){
+if(!invitePreview && query.has('tx_ref')){
   $('order').value=query.get('tx_ref').slice(0,36);
   $('reconcile').elements.transaction.value=(query.get('transaction_id')??'').slice(0,20);
   history.replaceState(null,'','/sponsor-portal/');

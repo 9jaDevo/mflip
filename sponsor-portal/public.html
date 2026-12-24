@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>mFlip · Sponsor Studio</title>
+  <link rel="stylesheet" href="/sponsor-portal/portal.css">
+  <link rel="stylesheet" href="/sponsor-portal/studio.css">
+  <script src="/sponsor-portal/studio.js" defer></script>
+</head>
+<body data-studio="public">
+  <header class="top">
+    <a href="/sponsor-portal/" class="brand">mFlip <small>Sponsor Studio</small></a>
+    <nav aria-label="Sponsor Studio"><a href="#placements">Placements</a><a href="#process">How it works</a></nav>
+    <button type="button" class="quiet" data-auth="signin">Sign In</button>
+  </header>
+  <main class="studio-main">
+    <section class="studio-hero">
+      <div>
+        <p class="eyebrow">mFlip Sponsorships</p>
+        <h1>Bring your brand into the vault.</h1>
+        <p class="studio-lede">Sponsor a moment players remember, from golden vault lids to themed adventures and tournament encounters.</p>
+        <div class="studio-actions">
+          <button type="button" data-auth="register">Become a Sponsor</button>
+          <a class="studio-link" href="#placements">Explore Placements</a>
+        </div>
+      </div>
+      <figure class="hero-showcase">
+        <div class="hero-vault"><img src="preview-hero.webp" width="760" height="652" alt="Golden mFlip vault with an illustrative Jade House sponsor plaque"><span class="hero-plaque">Jade House</span></div>
+        <figcaption>Illustrative placement · Fictional brand</figcaption>
+      </figure>
+    </section>
+    <section id="placements" class="studio-section">
+      <p class="eyebrow">Placement catalog</p>
+      <h2>Find your place in mFlip</h2>
+      <p class="hint">See how Jade House, a fictional sample brand, appears in each placement.</p>
+      <div class="catalog">__SPONSOR_CARDS__</div>
+      <p class="hint">Bookings, payments and campaign publication are currently unavailable.</p>
+    </section>
+    <section id="process" class="studio-section">
+      <p class="eyebrow">How it works</p>
+      <h2>From brief to review</h2>
+      <ol class="studio-steps">
+        <li><strong>Create your account</strong><span>Verify your work email and set up your business profile.</span></li>
+        <li><strong>Build your campaign</strong><span>Pick a placement, add your message and upload original artwork.</span></li>
+        <li><strong>Submit for review</strong><span>Track your submission in Sponsor Studio. Every campaign needs policy approval.</span></li>
+      </ol>
+      <button type="button" data-auth="register">Create Account</button>
+    </section>
+    <p class="studio-foot"><a href="https://mflipgame.com/">Visit the official mFlip website</a></p>
+    <noscript><p>Browsing is available without JavaScript. Sponsor accounts and campaign tools require JavaScript.</p></noscript>
+  </main>
+  <dialog id="studio-auth" aria-labelledby="auth-title">
+    <button type="button" class="close-dialog" aria-label="Close">×</button>
+    <h2 id="auth-title">Sign In</h2>
+    <p id="chosen-placement" hidden></p>
+    <form id="studio-auth-form" method="post">
+      <label>Business email<input name="email" type="email" required maxlength="128" autocomplete="username"></label>
+      <label id="credential">Password<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <p id="auth-message" role="status"></p>
+      <button id="auth-submit">Sign In</button>
+    </form>
+    <div class="studio-actions">
+      <button type="button" class="quiet" id="switch-auth">Sign In</button>
+      <button type="button" class="quiet" data-auth="reset">Forgot password?</button>
+      <button type="button" class="quiet" data-auth="resend">Resend verification</button>
+    </div>
+  </dialog>
+</body>
+</html>

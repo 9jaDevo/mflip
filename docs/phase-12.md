@@ -188,7 +188,7 @@ moderator can inspect submission details, review an image, approve, reject,
 suspend, view audit entries, schedule a tournament and inspect aggregates.
 Use the approved production identity provider and separately reviewed
 moderation roles before opening the service to advertisers. The intended
-hostname is sponsor.mflipgame.com. No DNS or hosting changes were made.
+hostname is sponsors.mflipgame.com. No DNS or hosting changes were made in Phase 12.
 
 The Mystery Box emblem and disclosure are limited to eligible campaign
 runs. Each closed vault uses the same art independent of relic identity.

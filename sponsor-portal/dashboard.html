@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>mFlip · Sponsor Dashboard</title>
+  <link rel="stylesheet" href="/sponsor-portal/portal.css">
+  <link rel="stylesheet" href="/sponsor-portal/studio.css">
+  <script src="/sponsor-portal/studio.js" defer></script>
+</head>
+<body data-studio="dashboard">
+  <header class="top">
+    <a href="/sponsor-portal/" class="brand">mFlip <small>Sponsor Studio</small></a>
+    <button id="sign-out" type="button" class="quiet" hidden>Sign Out</button>
+  </header>
+  <main class="studio-main">
+    <p id="studio-status" role="status">Loading your workspace…</p>
+    <noscript><p>Enable JavaScript to access the Sponsor Dashboard.</p></noscript>
+    <div id="workspace" class="workspace" hidden>
+      <nav class="workspace-nav" aria-label="Dashboard">
+        <a href="#campaigns">Campaigns</a>
+        <a href="#assets">Creative Assets</a>
+        <a href="#analytics">Analytics</a>
+        <a href="#billing">Billing</a>
+        <a href="#account-settings">Account Settings</a>
+        <a href="#moderation-view" id="moderator-tab" hidden>Moderation</a>
+      </nav>
+      <div class="workspace-content">
+        <section data-view="campaigns">
+          <p class="eyebrow">Your workspace</p>
+          <h1>Campaigns</h1>
+          <div id="next-action" class="panel"></div>
+          <div id="campaign-list" class="studio-list"></div>
+          <a class="studio-link" href="/sponsor-portal/#placements">Explore placements and pricing</a>
+        </section>
+        <section data-view="assets" hidden>
+          <h1>Creative Assets</h1>
+          <p class="hint">Artwork belongs to a campaign. Open a draft to upload or replace its PNG.</p>
+          <div id="asset-list" class="studio-list"></div>
+        </section>
+        <section data-view="analytics" hidden>
+          <h1>Analytics</h1>
+          <p class="hint">Campaign metrics appear when a published placement collects verified activity.</p>
+          <div id="analytics-list" class="studio-list"></div>
+        </section>
+        <section data-view="billing" hidden>
+          <h1>Billing</h1>
+          <p class="hint">Live checkout and new bookings are unavailable. Existing booking and payment records appear here.</p>
+          <div id="billing-list" class="studio-list"></div>
+        </section>
+        <section data-view="account-settings" hidden>
+          <h1>Account Settings</h1>
+          <form id="profile" method="post" class="panel">
+            <label>Company name<input name="company" maxlength="60" required autocomplete="organization"></label>
+            <label>Contact person<input name="contact" maxlength="80" required autocomplete="name"></label>
+            <label>Verified business email<input name="email" type="email" readonly></label>
+            <label>Country<input name="country" maxlength="80" required autocomplete="country-name"></label>
+            <label>Business website<input name="website" type="url" maxlength="240" required autocomplete="url" placeholder="https://"></label>
+            <label>Business category<select name="category" required>__SPONSOR_CATEGORIES__</select></label>
+            <label>About the business (optional)<textarea name="about" maxlength="300"></textarea></label>
+            <button>Save business profile</button>
+          </form>
+        </section>
+        <section data-view="moderation-view" hidden>
+          <h1>Moderation</h1>
+          <p class="hint">Approval records a content decision. Publication and payment remain disabled.</p>
+          <div id="review-list" class="studio-list"></div>
+          <button id="review-next" type="button" hidden>Next page</button>
+        </section>
+      </div>
+    </div>
+  </main>
+  <dialog id="campaign-editor" aria-labelledby="campaign-heading">
+    <button type="button" class="close-dialog" aria-label="Close">×</button>
+    <h2 id="campaign-heading">Create a campaign</h2>
+    <p id="wizard-step" class="eyebrow"></p>
+    <form id="campaign-form" method="post">
+      <fieldset data-step="0">
+        <legend>Choose a placement</legend>
+        <label>Placement<select required name="slot">__SPONSOR_OPTIONS__</select></label>
+        <label>Campaign title<input name="title" required maxlength="80"></label>
+        <label>Preferred start date (UTC)<input type="date" name="start"></label>
+      </fieldset>
+      <fieldset data-step="1" hidden disabled>
+        <legend>Prepare your creative</legend>
+        <label>Promotional message<input name="message" maxlength="90"></label>
+        <label>Destination URL (optional)<input name="url" type="url" maxlength="240" placeholder="https://"></label>
+        <label>PNG artwork<input name="creative" type="file" accept="image/png"></label>
+        <p class="hint">32–640 × 32–360 pixels, 8-bit RGB or RGBA, up to 36 KB. Export without animation or metadata.</p>
+        <img class="studio-art-preview" id="current-art" alt="Current campaign artwork" hidden>
+      </fieldset>
+      <fieldset data-step="2" hidden disabled>
+        <legend>Review your campaign</legend>
+        <p id="campaign-summary"></p>
+        <p class="hint">Submitting requests moderation. It does not reserve dates, create a charge or publish your artwork.</p>
+        <label class="check"><input type="checkbox" name="policy"> I accept the family-safe policy. No gambling, alcohol, tobacco, adult content, scams, unverified crypto schemes or misleading claims.</label>
+      </fieldset>
+      <p id="campaign-message" role="status"></p>
+      <div class="studio-actions">
+        <button id="wizard-back" class="quiet" type="button">Back</button>
+        <button id="wizard-next" type="button">Next</button>
+        <button id="wizard-save" class="quiet" type="button">Save Draft</button>
+        <button id="wizard-submit" type="submit" hidden>Submit for Review</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
