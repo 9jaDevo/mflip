@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vault Rush Arena · Play</title><link rel="icon" href="art/icon.png">
+<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="arena.css">
+<script type="module" src="player.js"></script></head>
+<body><header class="top"><img src="art/mflip.svg" alt="mFlip" width="88" height="48"><span>EVENT ARENA</span><a href="display/">Spectator display</a></header>
+<main class="arena-shell">
+  <section class="mast"><p class="eyebrow">THE SUNLIT CRYPT</p><h1>Vault Rush <em>Arena</em></h1><p>Face the Runic Sentinel. Six pairs. Seventy-five seconds.</p></section>
+  <div class="arena-grid">
+    <section class="arena" aria-label="Challenger station">
+      <div class="stats" aria-label="Round statistics">
+        <div><span>TIME</span><strong id="time">75</strong></div>
+        <div><span>SCORE</span><strong id="score">0</strong></div>
+        <div><span>PAIRS</span><strong id="pairs">0 / 6</strong></div>
+        <div><span>BEST COMBO</span><strong id="combo">0×</strong></div>
+      </div>
+      <div class="field station">
+        <form id="entry" class="cover">
+          <h2>Next challenger</h2>
+          <label for="nickname">Nickname</label><input id="nickname" name="nickname" maxlength="20" autocomplete="off" required>
+          <label for="mode">Competition</label>
+          <select id="mode" name="mode">
+            <option value="daily">Daily Challenge</option><option value="event">Event Tournament</option><option value="free">Free Play</option>
+          </select>
+          <p id="mode-info">Everyone plays the same daily board.</p>
+          <button type="submit" id="start">Start round</button>
+        </form>
+        <div id="board" class="board" role="group" aria-label="Vault board" hidden></div>
+        <section id="result" class="cover results" hidden aria-labelledby="result-title">
+          <p class="eyebrow">ROUND COMPLETE</p><h2 id="result-title" tabindex="-1"></h2>
+          <strong id="final-score"></strong><p id="position"></p><p id="reset-status"></p>
+          <button type="button" id="next">Next Challenger</button>
+        </section>
+      </div>
+      <p id="round-status" class="round-status" role="status" aria-atomic="true">Ready for the next challenger.</p>
+    </section>
+    <aside class="score-panel" aria-labelledby="board-title">
+      <div class="score-heading"><p class="eyebrow">LIVE STANDINGS</p><h2 id="board-title">Daily Challenge</h2></div>
+      <ol id="standings" class="standings" aria-label="Top competitors"></ol>
+      <p class="empty" id="empty">Waiting for a completed round.</p>
+      <div class="totals"><span id="completed">0 rounds</span><span id="highest">Top score —</span></div>
+    </aside>
+  </div>
+  <section class="arena-rules"><h2>How the board ranks</h2>
+    <p>Match relics for points. Streaks earn combo points. A clear adds bonuses for moves and time left. The board keeps your nickname’s best round. Score ranks first, followed by clear status, pairs and best combo. Exact ties share a place. Free Play stays off the standings.</p>
+    <p>Use touch, mouse, or Tab and Enter. Arrow keys move between vaults.</p></section>
+</main><footer><span>mFlip · Local event edition</span><a href="../">Original Vault Rush</a></footer></body></html>

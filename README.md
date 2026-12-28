@@ -45,3 +45,7 @@ Run **dart run tool/check_engine_boundary.dart**, **flutter analyze** and **flut
 | Sponsor Studio | The hosted product has a public landing experience. This source edition demonstrates placements locally. |
 
 Code and assets have separate disclosure considerations. See the [MIT license](LICENSE) and [asset notes](ASSET-NOTICES.md).
+
+## Vault Rush Arena booth mode
+
+The competition checkout now includes a separate local Arena player station, tournament and daily standings, standalone spectator screen and laptop-only organizer controls. Use Node.js 22+, run **npm run build** and **npm run arena** in **hackathon/vault-rush**, then open http://127.0.0.1:4180/vault-rush/arena/. The build includes the original Vault Rush route. The Arena API, game engine and leaderboard run entirely on the booth laptop. See [Arena setup, fair-play rules and offline operation](hackathon/vault-rush/ARENA.md). The Arena browser and endurance suites run with **npm test**.

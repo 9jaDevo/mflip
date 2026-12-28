@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node tool/build.mjs",
     "serve": "node tool/serve.mjs",
-    "test": "node test/browser.mjs"
+    "test": "node test/browser.mjs && node --expose-gc test/arena.mjs && node test/arena-browser.mjs",
+    "arena": "node tool/arena.mjs"
   },
   "devDependencies": {
     "playwright": "1.66.1"

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vault Rush Arena · Leaderboard</title>
+<link rel="icon" href="../art/icon.png"><link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../arena.css">
+<script type="module" src="../screen.js"></script></head>
+<body class="spectator"><header class="top"><img src="../art/mflip.svg" alt="mFlip" width="88" height="48"><span>EVENT ARENA</span><button id="fullscreen" type="button">Fullscreen</button></header>
+<main class="arena-shell"><section class="mast"><p class="eyebrow">LIVE STANDINGS</p>
+<h1 id="board-title">Daily Challenge</h1><p id="challenger" role="status">Waiting for the next challenger.</p></section>
+<div class="screen-grid">
+  <section class="score-panel score-screen" aria-label="Top ten">
+    <ol class="standings" id="standings" aria-label="Top competitors"></ol>
+    <p id="empty" class="empty">Waiting for a completed round.</p>
+  </section>
+  <aside class="champion" aria-label="Leaderboard leader">
+    <p id="record" class="eyebrow" aria-live="polite">LEADER</p><h2 id="leader">The throne is open</h2>
+    <strong id="highest">Top score —</strong><p id="completed">0 rounds</p>
+  </aside>
+</div><p id="network-status" role="status"></p></main></body></html>

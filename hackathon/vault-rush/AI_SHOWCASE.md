@@ -25,3 +25,9 @@ The first browser regression assumed a two-vault swap. A real deterministic run 
 A phase begins by reading the existing behavior, identifying a measurable gap and keeping an explicit acceptance check. For Vault Rush, a real browser run covers keyboard input, ice, mismatch, combos, guardian rotation, a finished score, link copying and deterministic replay. A touch-emulated run checks mobile layout, reduced motion and timeout. The checked-in GitHub Actions workflow rebuilds and exercises the same tests.
 
 Original project evidence includes the public [IntelliJ IDEA configuration history](https://github.com/9jaDevo/mflip/commit/f9c7017). A sanitized IDE recording can accompany the story once captured. This account covers IntelliJ IDEA and Codex, the tools evidenced for this workflow.
+
+## Booth endurance and the leaderboard
+
+For the Arena extension, Codex traced the published Dart engine’s animation and time contracts and reused them on the booth service. Git diffs show that the deterministic engine modules stayed intact. The [Arena driver](src/arena_round.dart) translates the service clock and vault picks into the original commands, while [the original browser integration](src/main.dart) keeps its existing presentation path.
+
+The [endurance test](test/arena.mjs) drives clears, timeouts and move exhaustion over HTTP using controlled time. The [browser test](test/arena-browser.mjs) verifies live display updates, network recovery and player reset with actual browser interactions. This follows the existing IntelliJ IDEA project and Codex review workflow documented above. The Arena evidence consists of source history, test output and browser captures.

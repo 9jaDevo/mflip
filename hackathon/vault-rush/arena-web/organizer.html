@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vault Rush Arena · Organizer</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../arena.css"><script type="module" src="../organizer.js"></script></head>
+<body><header class="top"><img src="../art/mflip.svg" alt="mFlip" width="88" height="48"><span>BOOTH ORGANIZER</span><a href="../">Challenger station</a></header>
+<main class="arena-shell"><section class="mast"><p class="eyebrow">LOCAL CONTROL</p><h1>Organizer</h1></section>
+<form id="unlock" class="organizer-panel"><h2>Unlock controls</h2><label for="pass">Code shown in the Arena terminal</label>
+<input id="pass" type="password" autocomplete="off" required><button type="submit">Unlock</button></form>
+<section id="controls" class="organizer-grid" hidden aria-label="Organizer controls">
+  <form id="settings" class="organizer-panel"><h2>Booth settings</h2>
+    <label for="seconds">Next Challenger reset (seconds)</label><input id="seconds" type="number" min="5" max="120" required>
+    <label class="inline"><input id="pause" type="checkbox"> Pause new rounds</label>
+    <button type="submit">Save booth settings</button>
+  </form>
+  <form id="daily" class="organizer-panel"><h2>Daily board</h2>
+    <label for="daily-seed">Current UTC day’s board seed</label><input id="daily-seed" type="number" min="0" max="2147483645" required>
+    <button type="submit">Set daily board</button><a href="../display/?mode=daily" target="_blank" rel="noopener">Open daily display</a>
+  </form>
+  <form id="event" class="organizer-panel"><h2>New tournament</h2>
+    <label for="event-name">Event name</label><input id="event-name" maxlength="44" required>
+    <label for="event-seed">Board seed</label><input id="event-seed" type="number" min="0" max="2147483645" required>
+    <button type="submit">Create event session</button><a href="../display/?mode=event" target="_blank" rel="noopener">Open tournament display</a>
+  </form>
+  <form id="moderation" class="organizer-panel"><h2>Standings and moderation</h2>
+    <label for="moderation-mode">Competition</label><select id="moderation-mode"><option value="daily">Daily Challenge</option><option value="event">Event Tournament</option></select>
+    <label for="remove">Nickname to remove</label><input id="remove" maxlength="20">
+    <button type="button" id="remove-button">Remove nickname</button>
+    <button type="button" id="csv">Export all results to CSV</button>
+    <label for="confirm">Type RESET to erase this board’s standings</label><input id="confirm" autocomplete="off" required pattern="RESET">
+    <button type="submit" class="danger">Reset standings</button>
+  </form>
+</section><p id="organizer-status" role="status"></p></main></body></html>

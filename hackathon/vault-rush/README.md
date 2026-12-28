@@ -54,3 +54,16 @@ The Dart engine is the authority for reveal eligibility, paired state, cue ident
 ## Product context
 
 [Explore the wider mFlip product](PRODUCT.md), including the campaign, guardians, progression, cloud recovery, browser challenges and cinematic website. Vault Rush is the fully sourced event experience for judges.
+
+## Arena · Offline booth competition
+
+Arena is a separate local route alongside the original static game. The laptop runs one challenger station and a read-only spectator screen. Daily Challenge uses the same board for the current UTC day. Event Tournament uses the organizer’s chosen board and session. Free Play uses a fresh board and leaves the standings alone.
+
+```sh
+npm run build
+npm run arena
+```
+
+Open [the player station](http://127.0.0.1:4180/vault-rush/arena/), [the fullscreen display](http://127.0.0.1:4180/vault-rush/arena/display/) or [the organizer console](http://127.0.0.1:4180/vault-rush/arena/organizer/). For a second device on a trusted LAN, start with `npm run arena -- --lan` and open the LAN display URL printed by the service. The two devices can use Ethernet or a local hotspot with its internet connection disconnected. A second monitor on the same laptop needs no network connection.
+
+Scores persist in `arena-data/results.json`. Keep that directory with the booth package and back it up after stopping the service. It contains entered nicknames and results and should remain local. See [Arena operations](ARENA.md) for portable startup, organizer access, ranking and recovery.
