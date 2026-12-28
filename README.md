@@ -1,143 +1,47 @@
-# mFlip
+# mFlip — Vault Rush
 
-A 2.5D mystery-box and vault matching puzzle game, built with **Flutter + Flame + Rive** (Dart).
+mFlip is a cross-platform fantasy memory game built with Flutter and Flame. Vault Rush brings its relic matching and rotating guardians to an esports booth in a 75-second round. A fan can play immediately, then pass the same starting board to the next challenger.
 
-Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026 (Event Mini Game category).
+**[Play Vault Rush now](https://play.mflipgame.com/vault-rush/)** · [Standalone event source](https://github.com/9jaDevo/mflip-vault-rush) · [Wider mFlip product](https://mflipgame.com/game/) · [AI workflow story](https://github.com/9jaDevo/mflip-vault-rush/blob/main/AI_SHOWCASE.md)
 
-> **Phase 5B** covers Levels 1–20 in Sunlit Crypt and Cobalt Catacombs.
-> Open Saga Map before a run or from the results panel. Campaign progress,
-> rewards and claims are saved locally. See the [Phase 5B guide](docs/phase-5b.md)
-> for resume behavior and Firebase configuration.
+![Vault Rush guardian rotation in the desktop build](hackathon/vault-rush/media/sentinel-telegraph.png)
 
-See the [Phase 6A QA guide](docs/phase-6a.md) for wallet settlement and provider setup.
+## Mobile gameplay
 
-## Campaign tuning
+The Flutter campaign includes themed worlds, original guardians, local progression and achievements. Players match relics, handle vault modifiers and adapt to guardians that move the board. The competition entry uses local saves. It does not initialize live accounts, commerce, ads or telemetry.
 
-The active catalog is [levels_1_to_20.json](assets/levels/levels_1_to_20.json).
-The original five-level file remains a regression reference. Coordinates are
-zero-based, row-major slot IDs. These are local choices where Blueprint §2.1
-gives ranges or leaves quantities open.
+## Run locally
 
-| Levels | Moves in order | Starting chains / frost per board |
-| --- | --- | --- |
-| 6–9 | 27, 27, 26, 26 | 2/0, golden pair at 6 and 13, 0/4, halfway Tremor |
-| 11–14 | 34, 33, 33, 32 | 2/2, 2/3, 2/4, 3/4 |
-| 16–20 | 36, 35, 34, 32, 36 | 2/5, 3/5, 3/6, 3/7, 2/6 |
+Use Flutter 3.38.5 or newer with Dart 3.10.4 or newer. Use Node.js 24 for the website. The commands start in the repository root unless specified.
 
-Chains stay anchored until an orthogonal neighbor matches. Each has more
-unchained neighbors than there are chains, so at least one neighbor has a
-free mate even after a swap. Frost travels with the relic. The Warden has
-the accepted swap cadence and HP with static starting seals only.
-
-Clearing chapter nodes 3, 7 and 10 opens each corresponding chest for one
-claim. Provisional rewards are 150/250/400 coins, one Flash Peek/Boss
-Shield/Wildcard respectively and 15/20/30 minutes of Unlimited Vault Keys.
-Time stacks from the later of claim time and the previous expiry. Boosters
-and key time are persisted locally. No energy gate or booster activation
-is included. The golden pair pays once per run on match, including on replays.
-
-## Architecture
-
-mFlip has four strictly separated layers. Dependencies point inward, toward the engine.
-
-| # | Layer                        | Path                          | Notes                                    |
-|---|------------------------------|-------------------------------|------------------------------------------|
-| 1 | Pure Dart Logic Engine       | `lib/engine/`                 | No Flutter, Flame, Rive, Firebase or I/O |
-| 2 | Presentation & Juice         | `lib/game/`                   | Flame components, VFX, audio, haptics    |
-| 3 | Flutter Feature UI           | `lib/features/`               | Screens and Riverpod state               |
-| 4 | Persistence, Sync & SDKs     | `lib/data/`, `lib/services/`  | Storage, cloud sync, platform SDKs       |
-
-The engine boundary is documented in [`lib/engine/engine_boundary.dart`](lib/engine/engine_boundary.dart).
-It is enforced by [`tool/check_engine_boundary.dart`](tool/check_engine_boundary.dart),
-which runs in CI and inside `flutter test`.
-
-The engine returns ordered events from commands. Pass each event's animation
-cue back to its matching completion method. Supply gameplay elapsed time with
-`advanceTime`; the timer starts after the initial peek and includes flip,
-mismatch hold, and Flash time. Assist Mode disables the timer.
-
-The vault renderer looks for `assets/rive/vault_box.riv` with artboard
-`VaultBox`, state machine `VaultState`, and a default view-model instance.
-The instance needs three Number properties:
-
-| Property | Values |
+| Experience | Instructions |
 | --- | --- |
-| `visualState` | `0` closed, `1` anticipation, `2` opening, `3` revealed, `4` matched, `5` mismatch, `6` Flash |
-| `relicIndex` | Zero-based [RelicType](lib/engine/models/relic_type.dart) index |
-| `modifierIndex` | Zero-based [SlotModifier](lib/engine/models/vault_slot.dart) index |
+| Campaign on Chrome | Run **flutter pub get --enforce-lockfile** and **flutter run -d chrome**. |
+| Campaign on an Android emulator | Run **flutter run -d emulator-5554** after **flutter pub get --enforce-lockfile**. Substitute the ID reported by **flutter devices**. The demo uses a separate application ID. |
+| Vault Rush | In **hackathon/vault-rush**, run **npm run build** and **npm run serve**. Open http://127.0.0.1:4178/vault-rush/. |
+| Browser challenge | Run **flutter build web --release --target lib/challenge_main.dart --output build/challenge-demo --no-wasm-dry-run** and **node demo/serve.mjs**. Choose the local challenge at http://127.0.0.1:4184/. |
+| Sponsor Studio preview | At http://127.0.0.1:4184/ select Sponsor Studio to see the three illustrative placements. |
+| Marketing site preview | In **website**, run **npm ci**, **npm run build** and **npm run preview**. Open http://127.0.0.1:4127/. |
 
-Author the opening for 180 ms and the mismatch reveal, shake, and close for
-550 ms. Flash remains active for two seconds on the hidden vaults. Flame owns
-the completion timing and reconciles the Rive or procedural visual state with
-the engine snapshots. The custom Rive file is currently pending.
+The loopback demo server uses a fixed synthetic campaign challenge and real Flutter challenge gameplay. The Sponsor Studio preview uses fictional branding. It has no registration, booking or payment functions.
 
-```
-lib/
-  engine/    fsm/ models/ levels/ scoring/
-  game/      components/ vfx/ audio/ haptics/
-  features/  gameplay/ saga_map/ shop/ daily/ leagues/ settings/
-  data/      local/ cloud/ models/
-  services/  ads/ iap/ analytics/ play_games/ platform/
-assets/      rive/ audio/ levels/ images/
-test/        engine/ data/ widgets/
-```
+## Architecture and tools
 
-## Getting started
+The Pure Dart engine owns board state, phases and guardian turns. Flame renders the campaign and Flutter browser challenge. Vault Rush uses the engine through a small Dart-to-JavaScript adapter. The local demos use a loopback Node server, and the marketing site uses a Next.js static export. See the [event architecture](hackathon/vault-rush/ARCHITECTURE.md).
 
-Requires Flutter **3.38.5** (Dart 3.10.4) or newer.
+IntelliJ IDEA supported code navigation and source control. Codex assisted repository analysis, implementation, debugging and targeted verification. The submission video shows Codex inspecting the guardian logic and running the browser regression in IntelliJ. [AI workflow story](hackathon/vault-rush/AI_SHOWCASE.md)
 
-```sh
-flutter pub get
-dart run tool/check_engine_boundary.dart
-flutter analyze
-flutter test
-flutter run
-```
+## Verification
 
-## Platform baselines
+Run **dart run tool/check_engine_boundary.dart**, **flutter analyze** and **flutter test**. In **hackathon/vault-rush**, run **npm ci**, **npx playwright install chromium**, **npm run build** and **npm test**. The browser suite covers repeatable boards, guardian rotation, keyboard and touch, reduced motion and timeout.
 
-| Platform                                   | Baseline                                                                 |
-|--------------------------------------------|--------------------------------------------------------------------------|
-| Android                                    | `com.mflip.game`, compileSdk 36, targetSdk 36, minSdk 24, NDK r28 (16 KB pages) |
-| Google Play Games on PC                    | Same AAB as Android: x86_64 ABI kept, touchscreen not required           |
-| iOS                                        | iOS 15.0 minimum (Podfile + Xcode project)                               |
-| Web                                        | Planned; the engine is kept platform-agnostic for it                     |
+## Platform availability
 
-## Layouts
+| Platform | Status |
+| --- | --- |
+| Browser | Vault Rush, the marketing site and campaign challenges with valid shared links are live. |
+| Android | Internal verification exists. Public store availability has not been verified. |
+| iOS and Google Play Games on PC | Public availability remains unverified. |
+| Sponsor Studio | The hosted product has a public landing experience. This source edition demonstrates placements locally. |
 
-The gameplay stage letterboxes to **9:16** in portrait and **16:9** in landscape or widescreen,
-centered in the safe area. Sufficiently wide layouts place the HUD beside the board.
-
-## Boss encounters
-
-Moves count once per resolved pair attempt. During a boss turn, the engine locks
-input for a 1.5-second target warning and a 600 ms vault animation. After that
-animation, the engine publishes one snapshot with the relocated relics and
-modifiers. Three or more targets rotate in a single cycle so each moves once.
-
-Development builds can open an isolated seeded encounter for Level 5, 10, or 15.
-For example, this starts Runic Sentinel and shows the Cobalt Catacombs transition
-after a win.
-
-```sh
-flutter run --dart-define=MFLIP_BOSS_LEVEL=10
-```
-
-Runic Sentinel loses one HP for each matched pair. Shield Break appears from a
-2.0× multiplier and leaves HP tied to the number of matched pairs. The Obsidian
-Warden definition contains its HP and swap schedule. Frost and chain pressure
-for the Warden need explicit encounter rules before they can be enabled.
-
-## Release hardening
-
-- [ ] Sustain 60 FPS during active gameplay on representative Android devices.
-  Phase 3A averaged 55.6 FPS during flips, matches and combo effects on the
-  Samsung SM-A127F in Level 1 Assist Mode.
-- [ ] Measure larger boards on physical devices during full-board peeks,
-  Flash Peek, vault flips and combo effects.
-- [ ] Optionally author final custom Rive artwork and verify it against the
-  vault state-machine contract above.
-
-## License
-
-[MIT](LICENSE) © 2026 Akinwumi Michael
+Code and assets have separate disclosure considerations. See the [MIT license](LICENSE) and [asset notes](ASSET-NOTICES.md).

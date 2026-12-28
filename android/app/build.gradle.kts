@@ -72,7 +72,7 @@ android {
 
     defaultConfig {
         manifestPlaceholders["mflipAnalyticsDeactivated"] = true
-        applicationId = "com.mflip.game"
+        applicationId = "com.mflip.game.competition"
         resValue("string", "mflip_pgs_project", providers.gradleProperty("mflipPgsProjectId").orElse("").get())
         resValue("string", "mflip_pgs_web_client", providers.gradleProperty("mflipPgsWebClientId").orElse("").get())
         manifestPlaceholders["mflipAdMobAppId"] = if (production) productionAdId!! else providers.gradleProperty("mflipQaAdMobAppId")
@@ -118,3 +118,4 @@ flutter {
 dependencies {
     implementation("com.google.android.gms:play-services-games-v2:21.0.0")
 }
+

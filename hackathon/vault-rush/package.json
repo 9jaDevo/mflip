@@ -1,0 +1,14 @@
+{
+  "name": "mflip-vault-rush",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node tool/build.mjs",
+    "serve": "node tool/serve.mjs",
+    "test": "node test/browser.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
