@@ -24,7 +24,7 @@ The first browser regression assumed a two-vault swap. A real deterministic run 
 
 A phase begins by reading the existing behavior, identifying a measurable gap and keeping an explicit acceptance check. For Vault Rush, a real browser run covers keyboard input, ice, mismatch, combos, guardian rotation, a finished score, link copying and deterministic replay. A touch-emulated run checks mobile layout, reduced motion and timeout. The checked-in GitHub Actions workflow rebuilds and exercises the same tests.
 
-Original project evidence includes the public [IntelliJ IDEA configuration history](https://github.com/9jaDevo/mflip/commit/f9c7017). A sanitized IDE recording can accompany the story once captured. This account covers IntelliJ IDEA and Codex, the tools evidenced for this workflow.
+Original project evidence includes the public [IntelliJ IDEA configuration history](https://github.com/9jaDevo/mflip/commit/f9c7017). The accepted submission shows genuine IntelliJ IDEA navigation and a Codex-assisted browser regression in its [workflow segment](https://youtu.be/ZV2o1NiRmeY?t=96). That recording covers the original Vault Rush implementation. This account covers IntelliJ IDEA and Codex, the tools evidenced for this workflow.
 
 ## Booth endurance and the leaderboard
 
